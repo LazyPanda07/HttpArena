@@ -131,7 +131,7 @@ DEFINE_EXECUTOR_METHOD(echo_t, POST_METHOD, request, response)
 		// One packet per call, each pointing at a receive buffer that is reused
 		// for the next one, so every packet has to be copied out as it lands.
 		// The response can only be written once the last one has arrived.
-		const large_data_t* data = NULL;
+		large_data_t* data = NULL;
 
 		wf_get_large_data(request, &data);
 

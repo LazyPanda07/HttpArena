@@ -6,6 +6,23 @@
   "description": "Web framework in C++ with different language APIs(Python, C, C++, C#)",
   "repo": "https://github.com/LazyPanda07/WebFramework",
   "enabled": false,
-  "tests": [ "baseline", "latency-1m", "latency-10k", "limited-conn", "pipelined", "echo-ws" ],
+  "tests": [
+    "baseline",
+    "pipelined",
+    "limited-conn",
+    "async",
+    "latency-1m",
+    "latency-10k",
+    "connections-1m",
+    "connections-1m-tls",
+    "connections-5m",
+    "json-comp",
+    "json-tls",
+    "8gbit",
+    "static-tls",
+    "async-db",
+    "fortunes",
+    "echo-ws"
+  ],
   "maintainers": [ "LazyPanda07" ]
 }
