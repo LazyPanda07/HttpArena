@@ -202,21 +202,8 @@ char* fortunes_insert(json_object_t arguments)
 	wf_assign_or_get_json_object(&data, "currentIndex", &index);
 	wf_assign_or_get_json_object(&data, "rows", &rows);
 
-	web_framework_exception_t exception = wf_get_json_object_integer(&index, &current_index);
-
-	if (exception)
-	{
-		printf("Can't get currentIndex value\n");
-		fflush(stdout);
-	}
-
-	exception = wf_get_json_object_integer(&rows, &temp);
-
-	if (exception)
-	{
-		printf("Can't get rows value\n");
-		fflush(stdout);
-	}
+	wf_get_json_object_integer(&index, &current_index);
+	wf_get_json_object_integer(&rows, &temp);
 
 	rows_pointer = (row_t*)temp;
 
