@@ -9,7 +9,7 @@ set(BUILD_CXX_API OFF)
 set(BUILD_PYTHON_API OFF)
 set(BUILD_CSHARP_API OFF)
 
-set(WEB_FRAMEWORK_VERSION 3.5.0)
+set(WEB_FRAMEWORK_VERSION 3.5.1)
 
 project(web_framework_benchmark)
 

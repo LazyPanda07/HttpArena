@@ -38,6 +38,8 @@ class Echo(StatefulExecutor):
 
                 if last:
                     response.set_body(self._buffer)
+
+                    self._buffer = bytes()
             elif len(request.get_body_as_bytes()) != 0:
                 response.set_body(request.get_body_as_bytes())
             else:
