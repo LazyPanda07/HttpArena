@@ -155,7 +155,7 @@
   },
   "aspnet-minimal": {
     "dir": "aspnet-minimal",
-    "description": "Minimal ASP.NET Core server using .NET 10 with Kestrel and minimal API routing.",
+    "description": "Minimal ASP.NET Core server using .NET 11 with Kestrel and minimal API routing.",
     "repo": "https://github.com/dotnet/aspnetcore",
     "type": "flagship",
     "engine": "kestrel",
@@ -169,7 +169,7 @@
     "variants": [
       {
         "dir": "aspnet-grpc",
-        "description": "ASP.NET Core gRPC server using .NET 10 preview with Kestrel.",
+        "description": "ASP.NET Core gRPC server using .NET 11 with Kestrel.",
         "repo": "https://github.com/dotnet/aspnetcore",
         "type": "flagship",
         "engine": "kestrel",
@@ -177,27 +177,13 @@
       },
       {
         "dir": "aspnet-websocket",
-        "description": "ASP.NET Core WebSocket echo server using .NET 10 preview with Kestrel and minimal API.",
+        "description": "ASP.NET Core WebSocket echo server using .NET 11 with Kestrel and minimal API.",
         "repo": "https://github.com/dotnet/aspnetcore",
         "type": "flagship",
         "engine": "kestrel",
         "mode": "standard"
       }
     ]
-  },
-  "aspnet-minimal-11": {
-    "dir": "aspnet-minimal-11",
-    "description": "aspnet-minimal on .NET 11 preview 7 with runtime async on: the same minimal API source and Kestrel, built with runtime-async=on so the runtime suspends and resumes async methods itself instead of compiler state machines. Exists to measure that one switch against aspnet-minimal.",
-    "repo": "https://github.com/dotnet/aspnetcore",
-    "type": "flagship",
-    "engine": "kestrel",
-    "mode": "standard",
-    "completeness": {
-      "routing": true,
-      "middleware": true,
-      "request": true,
-      "response": true
-    }
   },
   "aspnet-minimal-ioxide": {
     "dir": "aspnet-minimal-ioxide",
@@ -215,7 +201,7 @@
   },
   "aspnet-minimal-satorigc": {
     "dir": "aspnet-minimal-satorigc",
-    "description": "Minimal ASP.NET Core server using .NET 10 with Kestrel and minimal API routing, published self-contained with the Satori GC.",
+    "description": "Minimal ASP.NET Core server using .NET 11 with Kestrel and minimal API routing, published self-contained with the Satori GC.",
     "repo": "https://github.com/dotnet/aspnetcore",
     "type": "experimental",
     "engine": "kestrel",
@@ -283,13 +269,29 @@
       "response": true
     }
   },
+  "barejs-uws": {
+    "dir": "barejs-uws",
+    "description": "BareJS web framework running on Node.js with its built-in uWebSockets.js driver, zero-allocation context pooling, built-in compression middleware, static file handler, and native WebSocket routing.",
+    "repo": "https://github.com/xarhang/bareJS",
+    "type": "experimental",
+    "engine": "uWebSockets.js",
+    "mode": "standard",
+    "website": "https://xarhang.github.io/bareJS/",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
   "barejs": {
     "dir": "barejs",
     "description": "JIT-specialized web framework for Bun with zero-allocation context pooling, built-in compression middleware, static file handler, and native WebSocket routing.",
     "repo": "https://github.com/xarhang/bareJS",
-    "type": "emerging",
+    "type": "experimental",
     "engine": "bun",
     "mode": "standard",
+    "website": "https://xarhang.github.io/bareJS/",
     "completeness": {
       "routing": true,
       "middleware": true,
@@ -319,6 +321,36 @@
     "type": "emerging",
     "engine": "blackbull",
     "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
+  "bootgly": {
+    "dir": "bootgly",
+    "description": "Bootgly is a dependency-free PHP 8.4+ framework with its own non-blocking HTTP server, router, middlewares and async PostgreSQL driver, all in pure PHP.",
+    "repo": "https://github.com/bootgly/bootgly",
+    "type": "emerging",
+    "engine": "Bootgly HTTP Server CLI",
+    "mode": "standard",
+    "website": "https://bootgly.com",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
+  "boring": {
+    "dir": "boring",
+    "description": "GenHTTP, the modular C# web server, running on Boring: an epoll engine for Linux whose reactor threads only wait and accept, while every request runs on the .NET thread pool, so a handler that blocks holds only its own thread. Boring plugs in as GenHTTP's server engine in place of the default socket engine; GenHTTP provides routing, serialization and its modules, and Boring owns the connections and TLS, on BoringSSL.",
+    "repo": "https://github.com/genhttp/genhttp",
+    "type": "emerging",
+    "engine": "boring",
+    "mode": "standard",
+    "website": "https://genhttp.org/",
     "completeness": {
       "routing": true,
       "middleware": true,
@@ -474,13 +506,43 @@
       "response": true
     }
   },
+  "corten": {
+    "dir": "corten",
+    "description": "Corten is a server-rendered web framework running on Corten's own HTTP/1.1 connection. Uses typed routes for paths and query parameters, Json for JSON bodies and responses, and Corten's own per-request compression, with the default security headers, host and origin checks, and deadlines. The json profile's documents are read into serde_json's Value, with serde_json's float_roundtrip feature on so every fraction comes back as the same double. Both listeners use the documented per-core event loops for concurrent timers and I/O on Linux. Built with fat LTO, one codegen unit and Corten's opt-in profile-guided optimization. Training uses HttpArena's own request values (baseline POST body 20; 10 ms delays; JSON counts and multipliers; gzip, br; and 10 KiB TLS echoes), with varied baseline query values and generated data, echo bytes and JSON documents. Runs with jemalloc as in the starter image.",
+    "repo": "https://github.com/corten-run/corten",
+    "type": "experimental",
+    "engine": "corten",
+    "mode": "standard",
+    "website": "https://corten.run",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
   "cpeak": {
     "dir": "cpeak",
-    "description": "Cpeak for Rust is an HTTP framework on hyper with one single-threaded Tokio event loop per core. Default configuration: routing, path and query parameters through the Cpeak API, JSON through res.json() (sonic-rs), Cpeak's built-in compression (gzip or brotli, per request), cpeak::sleep() for the waits and Cpeak's https option (rustls) for TLS.",
+    "description": "Cpeak for Rust is an HTTP framework on hyper with one single-threaded Tokio event loop per core. Routing, path and query parameters through the Cpeak API, JSON through res.json() (sonic-rs), Cpeak's built-in compression (gzip or brotli, per request; gzip set to level 1), cpeak::sleep() for the waits and Cpeak's https option (rustls) for TLS.",
     "repo": "https://github.com/Cododev-Technology/cpeak/tree/main/rust",
     "type": "emerging",
     "engine": "hyper",
     "mode": "tuned",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
+  "crocket": {
+    "dir": "crocket",
+    "description": "crocket 0.5.3 on h2o. Routes are annotated functions discovered with C++26 reflection, query strings bind onto structs, Json<T> responses, and the delay waits as a coroutine on the event loop. Release defaults, with the in-flight limit raised to 65536 and the connection limit raised to 1048576 to fit the benchmark's connection counts. POST /json parses the body into json::Value and writes it back with its arrays reordered. GetSum is a crocket gRPC method served over h2c on the same port.",
+    "repo": "https://github.com/sean3z/crocket",
+    "type": "emerging",
+    "engine": "h2o",
+    "mode": "standard",
+    "website": "https://crocket.dev",
     "completeness": {
       "routing": true,
       "middleware": true,
@@ -574,6 +636,21 @@
     "engine": "zerg",
     "mode": "standard"
   },
+  "dox": {
+    "dir": "dox",
+    "description": "Dox, a Dart web framework, on dox_http_server, its pure Dart HTTP server (epoll through dart:ffi), with one isolate per CPU core. gRPC uses dox_grpc. Queries use Dox ORM models; fortunes render with dox_view.",
+    "repo": "https://github.com/dartondox/dox",
+    "type": "experimental",
+    "engine": "dox_http_server",
+    "mode": "standard",
+    "website": "https://dartondox.dev",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
   "drogon": {
     "dir": "drogon",
     "description": "Drogon on the trantor event loop, one event loop per core. Routing and path/query params through the Drogon API, jsoncpp serialization, gzip through the built-in response compression.",
@@ -646,7 +723,7 @@
   },
   "effinitive": {
     "dir": "effinitive",
-    "description": "Ultra-high-performance custom HTTP server for .NET 10 \u2014 built from scratch for maximum speed.",
+    "description": "Ultra-high-performance custom HTTP server for .NET 11 \u2014 built from scratch for maximum speed.",
     "repo": "https://github.com/HBartosch/Effinitive",
     "type": "experimental",
     "engine": "effinitive",
@@ -716,7 +793,7 @@
   },
   "fastendpoints": {
     "dir": "fastendpoints",
-    "description": "FastEndpoints (REPR-pattern endpoint framework on ASP.NET Core) using .NET 10 with Kestrel.",
+    "description": "FastEndpoints (REPR-pattern endpoint framework on ASP.NET Core) using .NET 11 with Kestrel.",
     "repo": "https://github.com/FastEndpoints/FastEndpoints",
     "type": "flagship",
     "engine": "kestrel",
@@ -786,7 +863,7 @@
   },
   "fib": {
     "dir": "fib",
-    "description": "fib (Fast In Balance) Go networking library, served through its prefork package: a master process starts a child for every two CPUs, each with two Ps and its own heap, and the engine each child runs listens with SO_REUSEPORT, so the children share the ports; every listener is a fib.Binding of that one engine (fib.New), sharing its event loop, task pool and buffer pool. In each child an edge-triggered epoll event loop hands HTTP/1 connections' rounds to a logical worker pool, where each connection is an ordered task that any idle worker may run. Its http package serves HTTP/1.1, HTTP/2 (ALPN and prior-knowledge h2c) and, through package http3, HTTP/3 over its own QUIC, all through one handler taking a Context that carries the *http.Request; TLS through package tls on crypto/tls. Default configuration throughout, but for request bodies past 64 KiB, which stream to their handlers as fit, fib's gateway, has them; the certificate on the opt-in TLS hardening listener is picked per handshake through tls.Config.GetCertificate, so a renewed pair is served without a restart. Requests are routed by fib's Router (chi's API with fib's handlers), the same one for every protocol, with path parameters read through Context.Param, and JSON answered through Context.JSON, encoding/json's encoding; the JSON routes sit behind fib's compress middleware (Router.With(compress.New(...))) with fiber's compress settings, the default level (gzip 6) and fasthttp's 200-byte floor, which gzips per request as Accept-Encoding allows. The gRPC profiles' BenchmarkService, protoc-generated with google.golang.org/protobuf messages, is served by fib's grpc package through the same router, so gRPC shares 8080 (h2c) and 8443 (h2 over TLS) with HTTP. nothing blocks fib's workers, as in fit: /delay answers its request, retained through Context.Async, from a timer, /async-db hands its query to a taskpool of as many workers as the database pool has connections, request bodies past 64 KiB stream to their handlers (StreamRequestBody, fit's 64 KiB threshold and buffer), and /echo sends a streamed body back as it arrives through OnBody and WriteNoWait, holding the request body with HoldBody until OnWritable while the client is behind, and /static goes through fib's FileCache, which serves the files from memory and follows the disk through an inotify watch, choosing the pre-compressed twin on disk off Accept-Encoding.",
+    "description": "fib (Fast In Balance) Go networking library, served by one process: every listener is a fib.Binding of one engine (fib.New), sharing its event loop, task pool and buffer pool, sized to the container's CPUs. An edge-triggered epoll event loop hands HTTP/1 connections' rounds to a logical worker pool, where each connection is an ordered task that any idle worker may run. Its http package serves HTTP/1.1, HTTP/2 (ALPN and prior-knowledge h2c) and, through package http3, HTTP/3 over its own QUIC, all through one handler taking a Context that carries the *http.Request; TLS through package tls on crypto/tls. Default configuration throughout, but for request bodies past 64 KiB, which stream to their handlers as fit, fib's gateway, has them; the certificate on the opt-in TLS hardening listener is picked per handshake through tls.Config.GetCertificate, so a renewed pair is served without a restart. Requests are routed by fib's Router (chi's API with fib's handlers), the same one for every protocol, with path parameters read through Context.Param, and JSON answered through Context.JSON, encoding/json's encoding; the JSON routes sit behind fib's compress middleware (Router.With(compress.New(...))) with fiber's compress settings, the default level (gzip 6) and fasthttp's 200-byte floor, which gzips per request as Accept-Encoding allows. The gRPC profiles' BenchmarkService, protoc-generated with google.golang.org/protobuf messages, is served by fib's grpc package through the same router, so gRPC shares 8080 (h2c) and 8443 (h2 over TLS) with HTTP. nothing blocks fib's workers, as in fit: /delay answers its request, retained through Context.Async, from a timer, /async-db hands its query to a taskpool of as many workers as the database pool has connections, request bodies past 64 KiB stream to their handlers (StreamRequestBody, fit's 64 KiB threshold and buffer), and /echo sends a streamed body back as it arrives through OnBody and WriteNoWait, holding the request body with HoldBody until OnWritable while the client is behind, and /static goes through fib's FileCache, which serves the files from memory and follows the disk through an inotify watch, choosing the pre-compressed twin on disk off Accept-Encoding.",
     "repo": "https://github.com/lesismal/fib",
     "type": "experimental",
     "engine": "fib",
@@ -800,7 +877,7 @@
     "variants": [
       {
         "dir": "fib-websocket",
-        "description": "fib (Fast In Balance) WebSocket echo through its websocket package: the RFC 6455 handshake and frame parser run as a connection handler on fib's edge-triggered epoll event loop, in each of the children fib's prefork package starts, one for every two CPUs with two Ps each, all listening on :8080 with SO_REUSEPORT, so each message is parsed from the buffer its loop read into and echoed with WriteMessage on that loop, with no goroutine per connection. Default configuration throughout.",
+        "description": "fib (Fast In Balance) WebSocket echo through its websocket package: the RFC 6455 handshake and frame parser run as a connection handler on fib's edge-triggered epoll event loop, in the one process serving :8080 on an engine sized to the container's CPUs, so each message is parsed from the buffer its loop read into and echoed with WriteMessage on that loop, with no goroutine per connection. Default configuration throughout.",
         "repo": "https://github.com/lesismal/fib",
         "type": "experimental",
         "engine": "fib",
@@ -963,9 +1040,23 @@
       "response": true
     }
   },
+  "Galay": {
+    "dir": "galay",
+    "description": "C++23 coroutine HTTP/1.1 & HTTPS server using Galay's io_uring/epoll backend on Linux, built-in routing, and request/response APIs.",
+    "repo": "https://github.com/gzj-creator/galay",
+    "type": "emerging",
+    "engine": "galay-kernel",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": false,
+      "request": true,
+      "response": true
+    }
+  },
   "genhttp-ioxide": {
     "dir": "genhttp-ioxide",
-    "description": "GenHTTP 11 on .NET 11 on a custom io_uring server engine (the ioxide runtime) instead of the default socket engine. Built from the GenHTTP 11 preview 24 packages, which carry the merged ioxide engine branch (PR #887): TLS is terminated in the engine itself, with HTTP/2 and HTTP/3: :8080 is HTTP/1.1, :8082 h2c, :8081 HTTP/1.1 over TLS, and :8443 serves HTTP/1.1 and HTTP/2 over TCP plus HTTP/3 over QUIC on the same port. Static is served by IoxideFiles, which reads bodies positionally off the io_uring ring through a per-reactor descriptor snapshot; responses go through GenHTTP's own routing + serialization; Postgres rides ioxide.pg (per-reactor ring-native pool).",
+    "description": "GenHTTP, the modular C# web server, running on ioxide: an io_uring, thread-per-core runtime that plugs in as GenHTTP's server engine in place of the default socket engine. GenHTTP provides routing, serialization and its modules; ioxide owns the connections, TLS, HTTP/2 and HTTP/3, with Postgres access on the same ring through ioxide.pg.",
     "repo": "https://github.com/Kaliumhexacyanoferrat/GenHTTP",
     "type": "emerging",
     "engine": "ioxide",
@@ -1203,12 +1294,49 @@
       "response": true
     }
   },
+  "hidi": {
+    "dir": "hidi",
+    "description": "C++20 HTTP/2 client/server library on coroutines (kelcoro). Serves h2 on :8443 and h2c (prior knowledge) on :8082.",
+    "repo": "https://github.com/kelbon/hidi",
+    "type": "engine",
+    "engine": "hidi"
+  },
   "hirundo": {
     "dir": "hirundo",
     "description": "Minimal Hirundo engine benchmark pinned to the upstream Helidon/Nima Ring adapter with HTTP/1.1, TLS, HTTP/2, H2c, and WebSocket support.",
     "repo": "https://github.com/mpenet/hirundo",
     "type": "engine",
     "engine": "helidon-nima"
+  },
+  "honig": {
+    "dir": "honig",
+    "description": "A Honig server generated from an OpenAPI description, served by hyper (HTTP/1.1 and HTTP/2) with one tokio runtime and one set of listeners per core. async-db and fortunes run SQL that cornucopia generates into typed Rust, through a deadpool-postgres pool per core; fortunes renders an Askama template.",
+    "repo": "https://github.com/AlphaJack/honig",
+    "type": "emerging",
+    "engine": "hyper",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    },
+    "variants": [
+      {
+        "dir": "honig-gateway",
+        "description": "The Honig server from frameworks/honig behind stock nginx. Gateway: nginx terminates TLS with h2 (and h3 for gateway-h3) on :8443, serves /static/* from disk with the precompressed .gz sidecars, and proxies the rest to Honig on :8080 over pooled HTTP/1.1 keepalive. Production stack: nginx auth_request against the shared authsvc on every /api/* call; the server answers the API that openapi-gateway.json describes, with cache-aside in process (moka, 1 s item TTL, 30 s user TTL) over deadpool-postgres, and invalidates on writes.",
+        "repo": "https://github.com/AlphaJack/honig",
+        "type": "emerging",
+        "engine": "hyper",
+        "mode": "standard",
+        "completeness": {
+          "routing": true,
+          "middleware": true,
+          "request": true,
+          "response": true
+        }
+      }
+    ]
   },
   "hono-bun": {
     "dir": "hono-bun",
@@ -1686,6 +1814,34 @@
       "response": true
     }
   },
+  "mojo-http": {
+    "dir": "mojo-http",
+    "description": "mojo-http, built with Mojo 1.2.0 and its own compiler patches: its own HTTP/1.1, HTTP/2, HTTP/3 (QUIC), TLS 1.3 (AWS-LC primitives) and WebSocket implementations, routing through mojo_http's Router, static files through its Static handler (a per-worker cache that follows the disk, pre-compressed .br/.gz twins), JSON through the API layer's writer, gzip through its Compress wrapper (deflate in Mojo), fortunes through its template engine (Vue's template syntax, compiled when loaded, escaped by default), gRPC unary calls (its own protobuf codec, trailers over HTTP/2), PostgreSQL through its own driver (wire protocol, SCRAM, prepared statements, pipelined worker-local pools), one worker per CPU. The gateway and production-stack profiles run this image behind a proxy: mojo-http_nginx.",
+    "repo": "https://github.com/drobertson-dev/mojo-http",
+    "type": "experimental",
+    "engine": "mojo-http",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
+  "mojo-http + nginx": {
+    "dir": "mojo-http_nginx",
+    "description": "The mojo-http entry's image, unchanged, behind stock nginx. gateway-64 and gateway-h3: nginx terminates TLS with HTTP/2 (and HTTP/3 through its http_v3_module) on 8443 and serves /static from disk with its .gz twins; /baseline2, /json and /async-db go to mojo-http on 127.0.0.1:8080 over pooled HTTP/1.1. production-stack: nginx terminates TLS and HTTP/2 on 8443, serves /static, checks each /api request's JWT through HttpArena's shared authsvc (auth_request) and proxies /public and /api to mojo-http on 127.0.0.1:8080. Reads go through a process-wide in-memory cache (mojo_http.cache), then Redis (its own RESP client, mojo_http.redis), then PostgreSQL; a POST updates the row and drops both cached copies.",
+    "repo": "https://github.com/drobertson-dev/mojo-http",
+    "type": "experimental",
+    "engine": "mojo-http",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
   "mojolicious": {
     "dir": "mojolicious",
     "description": "Mojolicious 9 on Mojo::Server::Prefork, the server hypnotoad runs, one worker per core. Routing through Mojolicious::Lite, JSON through Mojo::JSON, gzip through the renderer's own compression.",
@@ -1709,7 +1865,7 @@
   },
   "morojs": {
     "dir": "morojs",
-    "description": "MoroJS 1.8 on its native HTTP engine (@morojs/engine), clustered by the framework itself with one worker thread per core sharing the port through SO_REUSEPORT. Routing, path and query parameters and body parsing through the Moro request, JSON through res.json, compression (brotli quality 3 or gzip level 3 as the client accepts, one reused encoder per setting per worker, handed to the engine's own response path by the route middleware), static files from the built-in middleware's in-memory cache and the cache-aside through the built-in cache adapters, WebSockets through the engine's own RFC 6455 support, upgrades included, HTTP/2 through the engine's own implementation (ALPN h2 on TLS, prior knowledge on cleartext), TLS through the BoringSSL bundled with the engine.",
+    "description": "MoroJS 1.9 on its native HTTP engine (@morojs/engine), with the framework's own clustering for multi-core scaling.",
     "repo": "https://github.com/Moro-JS/moro",
     "type": "emerging",
     "engine": "@morojs/engine",
@@ -1717,20 +1873,6 @@
     "completeness": {
       "routing": true,
       "middleware": true,
-      "request": true,
-      "response": true
-    }
-  },
-  "mq-bridge-py": {
-    "dir": "mq-bridge-py",
-    "description": "mq-bridge Python bindings (PyPI package mq-bridge, imported as mq_bridge). A single http->response route dispatches on request metadata while HTTP framing stays in Rust; cleartext HTTP/1.1 + h2c run on 8080/8082, optional TLS listeners serve HTTP/2 on 8443 and HTTP/1.1 on 8081, and the inline-response fast path keeps responses off the GIL so the Python handler runs only the per-request dispatch. Postgres via psycopg for async-db and fortunes, which renders per request with the Jinja2 template engine; static assets are read from /data/static per request, serving the on-disk .gz variant when the client accepts it; /delay waits with a blocking sleep, so async concurrency is the worker-process count.",
-    "repo": "https://github.com/marcomq/mq-bridge",
-    "type": "emerging",
-    "engine": "mq-bridge",
-    "mode": "standard",
-    "completeness": {
-      "routing": false,
-      "middleware": false,
       "request": true,
       "response": true
     }
@@ -1750,14 +1892,52 @@
     },
     "variants": [
       {
+        "dir": "mq-bridge-grpc",
+        "description": "mq-bridge gRPC server mode serving benchmark.BenchmarkService/GetSum without generated service code: build.rs compiles benchmark.proto to a descriptor set, the library decodes each unary call to canonical proto3 JSON for a grpc->response route, and encodes the handler's JSON reply back to SumReply. h2c on 8080, h2 over TLS on 8443.",
+        "repo": "https://github.com/marcomq/mq-bridge",
+        "type": "emerging",
+        "engine": "mq-bridge",
+        "mode": "standard"
+      },
+      {
         "dir": "mq-bridge-websocket",
-        "description": "mq-bridge WebSocket echo server. A websocket->response route echoes each inbound text/binary frame back on the same connection via the direct WebSocket response path.",
+        "description": "mq-bridge WebSocket echo server. A websocket->response route echoes each inbound text/binary frame back on the same connection via the direct WebSocket response path. One route per core, each on its own single-threaded Tokio runtime.",
         "repo": "https://github.com/marcomq/mq-bridge",
         "type": "emerging",
         "engine": "mq-bridge",
         "mode": "standard"
       }
     ]
+  },
+  "mq-bridge-py": {
+    "dir": "mq-bridge-py",
+    "description": "mq-bridge Python bindings (PyPI package mq-bridge, imported as mq_bridge). A single http->response route dispatches on request metadata while HTTP framing stays in Rust; cleartext HTTP/1.1 + h2c run on 8080/8082, optional TLS listeners serve HTTP/2 on 8443 and HTTP/1.1 on 8081, and the inline-response fast path keeps responses off the GIL so the Python handler runs only the per-request dispatch. Postgres via psycopg for fortunes, which renders per request with the Jinja2 template engine; static assets are read from /data/static per request, serving the on-disk .gz variant when the client accepts it; /delay waits with a blocking sleep, so async concurrency is the worker-process count.",
+    "repo": "https://github.com/marcomq/mq-bridge",
+    "type": "emerging",
+    "engine": "mq-bridge",
+    "mode": "standard",
+    "completeness": {
+      "routing": false,
+      "middleware": false,
+      "request": true,
+      "response": true
+    }
+  },
+  "muro-http": {
+    "dir": "muro-http",
+    "description": "HTTP/1.1 and HTTP/2 library written in muro: checked books decide request framing, admission, keep-alive, HPACK and HTTP/2 flow control, and a C host owns the sockets and calls one handler per request. The endpoint handlers are in src/ in this folder, copied from the library's arena, JSON and static examples: the handler registers every route on the library's router (path parameters, a catch-all for /static) and reads path and query values through the request accessors and POST bodies through the request body accessors. Static files come from the static handler in src/ (a cache that follows the directory, with .br and .gz siblings), JSON responses are gzip-compressed with libdeflate, and TLS goes through OpenSSL: HTTP/1.1 on :8081, h2 on :8443, plus cleartext HTTP/1.1 and h2c on :8080 and h2c-only on :8082. One worker process per CPU on every listener (the library's default is one).",
+    "repo": "https://github.com/murolang/muro-http",
+    "type": "experimental",
+    "engine": "muro-http",
+    "mode": "tuned"
+  },
+  "naati": {
+    "dir": "naati",
+    "description": "naati v0.1.8: a faster, more secure drop-in replacement for NGINX running existing nginx.conf configurations directly, with a memory-safe core, HTTP/1.1, HTTP/2, HTTP/3 (QUIC), TLS 1.3 (OpenSSL + kTLS), gRPC, WebSocket, and built-in brotli_static and gzip_static. Built with Clang two-stage PGO and ThinLTO alongside a compiled-in HttpArena handler module for /baseline11, /baseline2, /pipeline, /json/{count}, /echo, /delay/{ms}, /ws, /spec, and unary gRPC (/benchmark.BenchmarkService/GetSum); /static/* is served by naati's native static-file handler. Listeners: HTTP/1.1 + h2c + WS on :8080, HTTP/1.1 TLS on :8081, h2c on :8082, HTTP/2 + HTTP/3 on :8443, and live-reloading TLS on :9000.",
+    "repo": "https://github.com/malotho/naati",
+    "type": "infrastructure",
+    "engine": "naati",
+    "website": "https://malotho.github.io/naati/"
   },
   "nestjs": {
     "dir": "nestjs",
@@ -2015,9 +2195,9 @@
   },
   "paozhu": {
     "dir": "paozhu",
-    "description": "Paozhu C++20 web framework on standalone Asio, built from the upstream mini_project.sh clean scaffold. Annotated controller routes answer /baseline11, /baseline2, /pipeline, /echo, /json/{count}?m={multiplier}, /delay/{ms}, /async-db?min=&max=&limit= and /fortunes; the dataset is parsed once at startup and serialized per request, /echo returns the raw request body byte-for-byte, and the DB routes use paozhu's own async Postgres driver. /static/* is served by the framework's native static path from the mounted /data/static (wwwpath=/data) with an on-disk compression cache pre-warmed at startup. Two server instances share the image: plaintext HTTP/1.1 on :8080 and ALPN h2 on :8443, plus a second instance whose TLS listener on :8081 advertises only http/1.1 for json-tls, 8gbit and static-tls and whose cleartext :8082 listener serves h2c prior-knowledge for baseline-h2c and json-h2c.",
+    "description": "Paozhu C++20 web framework on standalone Asio, built from the upstream mini_project.sh clean scaffold. Annotated controller routes answer /baseline11, /baseline2, /pipeline, /echo, /json/{count}?m={multiplier}, /delay/{ms}, /async-db?min=&max=&limit= and /fortunes; the dataset is decoded once at startup and every response serialized per request with paozhu's JSON reflection (json_decode / json_encode generated by paozhu_cli), /echo returns the raw request body byte-for-byte, and the DB routes use paozhu's own async Postgres driver and its row decoder. /static/* is served by the framework's native static path from the mounted /data/static (wwwpath=/data) with an on-disk compression cache pre-warmed at startup. Two server instances share the image: plaintext HTTP/1.1 on :8080 and ALPN h2 on :8443, plus a second instance whose TLS listener on :8081 advertises only http/1.1 for json-tls, 8gbit and static-tls and whose cleartext :8082 listener serves h2c prior-knowledge for baseline-h2c and json-h2c.",
     "repo": "https://github.com/hggq/paozhu",
-    "type": "experimental",
+    "type": "flagship",
     "engine": "paozhu",
     "mode": "standard",
     "completeness": {
@@ -2071,7 +2251,7 @@
   },
   "plod": {
     "dir": "plod",
-    "description": "Plod: a REST framework for Goose, a memory-safe systems language with no heap allocator or garbage collector, with routes, scopes, middleware, and extractors in the manner of Actix, over goose-http's io_uring loop, one worker per CPU. JSON is serialized per request with plod::format_fields, through Goose's standard json writer, and compressed through plod::compressed at default levels; static files come from disk through plod::files, with their .br and .gz siblings; /async-db runs on goose-postgres's async pool, and production-stack's cache-aside is in process. HTTP/3 is goose-http's own QUIC, written in Goose over goose-tls's handshake and libcrypto's packet protection, with QPACK's static table, on UDP 8443 beside h2. The gateway profiles put stock nginx in front of it, with nginx's own HTTP/3 for gateway-h3.",
+    "description": "Plod: a REST framework for Goose, a memory-safe systems language with no heap allocator or garbage collector, with routes, scopes, middleware, and extractors in the manner of Actix, over goose-http's io_uring loop, one worker per CPU. JSON is serialized per request with plod::format_fields, through Goose's standard json writer, and compressed through plod::compressed at default levels; static files come through plod::cached_files, from a per-worker memory cache checked against the disk, with their .br and .gz siblings; /async-db runs on goose-postgres's async pool, /fortunes renders its page through goose-template, a Handlebars engine in Goose that escapes HTML by default, and production-stack's cache-aside is in process. HTTP/3 is goose-http's own QUIC, written in Goose over goose-tls's handshake and libcrypto's packet protection, with QPACK's static table, on UDP 8443 beside h2. The gateway profiles put stock nginx in front of it, with nginx's own HTTP/3 for gateway-h3.",
     "repo": "https://github.com/kaitk/plod",
     "type": "experimental",
     "engine": "goose-http",
@@ -2227,9 +2407,24 @@
       "response": true
     }
   },
+  "rama-tuned": {
+    "dir": "rama-tuned",
+    "description": "Rama 0.5 with one current-thread Tokio runtime per available CPU, shared TCP listeners, mimalloc and ServeDir worker I/O. Uses the same routes, native QUIC, gRPC, gateway and database stack as rama.",
+    "repo": "https://github.com/plabayo/rama",
+    "type": "flagship",
+    "engine": "rama-http-core",
+    "mode": "tuned",
+    "website": "https://ramaproxy.org",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
   "rama": {
     "dir": "rama",
-    "description": "Rama 0.4 on the multi-threaded Tokio runtime, default configuration. Routing and path/query/body extractors through the rama web Router, JSON via its Json response, compression through the rama CompressionLayer, static files through ServeDir, TLS via rustls and WebSocket via the rama-ws acceptor.",
+    "description": "Rama 0.5 on multi-threaded Tokio with mimalloc, rustls, native QUIC, rama-grpc, WebSocket echo and ServeDir. Rama proxies dynamic requests to the application over pooled HTTP/1.1. PostgreSQL via deadpool-postgres, Askama templates and Redis.",
     "repo": "https://github.com/plabayo/rama",
     "type": "flagship",
     "engine": "rama-http-core",
@@ -2384,6 +2579,20 @@
     "repo": "",
     "type": "engine",
     "engine": "epoll"
+  },
+  "Ruvel": {
+    "dir": "ruvel",
+    "description": "A laravel alternative framework for rust developers",
+    "repo": "https://github.com/Stephan-MC/ruvel-ui",
+    "type": "experimental",
+    "engine": "tokio",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
   },
   "salvo": {
     "dir": "salvo",
@@ -2762,6 +2971,35 @@
       }
     ]
   },
+  "thesis-http-server": {
+    "dir": "thesis-http-server",
+    "description": "A fiber-based HTTP/1 server running on the Thesis event loop in PHP 8.6.",
+    "repo": "https://github.com/thesis-php/thesis",
+    "type": "experimental",
+    "engine": "thesis/http",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
+  "tinystruct": {
+    "dir": "tinystruct",
+    "description": "tinystruct on its Netty module (tinystruct-netty-http-server). Routes are @Action methods with path segments bound to arguments and Request/Response injected; the same actions also run from the CLI.",
+    "repo": "https://github.com/tinystruct/tinystruct",
+    "type": "emerging",
+    "engine": "netty",
+    "mode": "standard",
+    "website": "https://tinystruct.org",
+    "completeness": {
+      "routing": true,
+      "middleware": false,
+      "request": true,
+      "response": true
+    }
+  },
   "tokio-uring-ws": {
     "dir": "tokio-uring-ws",
     "description": "Hand-rolled WebSocket echo on tokio-uring \u2014 the io_uring-backed Rust runtime with a completion/owned-buffer API. One tokio-uring runtime per core with SO_REUSEPORT, and a from-scratch RFC 6455 handshake (hand-written SHA-1 + base64) and frame parser/masking on tokio-uring's TcpStream. No WebSocket library.",
@@ -2868,9 +3106,23 @@
     "type": "engine",
     "engine": "io_uring"
   },
+  "uio-http1": {
+    "dir": "uio-http1",
+    "description": "uhttp on uio v1.11.0, pure-async HTTP/1.1 server with SO_REUSEPORT across uio's event loops, 1 MiB MaxBodyBytes, bounded per-connection MaxOutboundBuffered (32 KiB plaintext / 256 KiB TLS), and stall timeouts (10s body, 2s/5s write). Routing and path/query binding go through uhttp.ServeMux and uhttp.Request; each connection's turn parses requests with zero-copy head views (batching consecutive bodyless keep-alive pipelined requests) and dispatches handlers onto uio's elastic work-borrowing shardpool executor without a goroutine per connection. /delay suspends requests via uhttp.Defer and Go runtime timers; /echo streams bodies via Request.SpliceTo; /json serializes with encoding/json behind uhttp/middleware.CompressWith (gzip); /static streams from disk per request via ResponseWriter.SendFile and bounded write buffers, selecting pre-compressed .br/.gz siblings from Accept-Encoding. TLS on :8081 and live-rotatable TLS on :9000 run through utls (ALPN http/1.1, TLS 1.2/1.3 AEAD suites). /async-db and /fortunes share a pgxpool sized from DATABASE_MAX_CONN, with /fortunes rendered per request through a-h/templ.",
+    "repo": "https://github.com/urpc/uio",
+    "type": "experimental",
+    "engine": "uio",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
   "uio-ws": {
     "dir": "uio-ws",
-    "description": "uws WebSocket echo on uio: the RFC 6455 handshake and frame parser run in the connection's own I/O task on uio's edge-triggered event loops, one per CPU, so each message is parsed from the buffer its task read into and echoed from that task with no goroutine per connection; a read round's replies leave coalesced in one sendmsg, and a send the socket refuses is finished by the next write turn without pausing the read. A SO_REUSEPORT listener group puts each upgrade on the loop that runs its connection. uio defaults otherwise.",
+    "description": "uws WebSocket echo on uio v1.11.0: the RFC 6455 handshake and frame parser run in the connection's own I/O task on uio's edge-triggered event loops (default one per four Ps, up to eight), so each message is parsed from the buffer its task read into and echoed from that task with no goroutine per connection; a read round's replies leave coalesced in one write, and a send the socket refuses is finished by the next write turn without pausing the read. A SO_REUSEPORT listener group puts each upgrade on the loop that runs its connection. Bounded upgrade headers (8 KiB), frame/message size (64 KiB), and per-connection outbound queue (64 KiB).",
     "repo": "https://github.com/urpc/uio",
     "type": "experimental",
     "engine": "uio",
@@ -3077,7 +3329,7 @@
   },
   "viltrum": {
     "dir": "viltrum",
-    "description": "HTTP framework for V with its own engine: one SO_REUSEPORT epoll worker per CPU, pipelined responses batched into one write, and no allocation per request inside the framework (CI-enforced). Router with :params, middleware chain (c.next()), compile-time JSON encoder, gzip middleware on its own DEFLATE encoder, static files with ETag, ranges and precompressed .br/.gz copies. TLS 1.3 on the same workers: the common handshake (X25519, RSA-PSS) and the AES-GCM records on its own code, the rest on mbedtls, the TLS library V ships; certificates reloaded when the files change. HTTP/2 on the same workers and through the same router and Ctx: over TLS by ALPN and cleartext with prior knowledge, its own HPACK, flow control and RFC 9113 limits. WebSocket (RFC 6455) on the same workers, messages handed over as views into the read buffer. A quiet connection holds no buffers (they are lent per event). Request framing is smuggling-hardened (Content-Length and chunked) and fuzzed in CI. async-db and fortunes park the request (Ctx.suspend) while the entry's own Postgres wire client (no libpq) runs the query; fortunes renders with V's compile-time templates. Default configuration.",
+    "description": "HTTP framework for V with its own engine: one SO_REUSEPORT epoll worker per CPU, pipelined responses batched into one write, and no allocation per request inside the framework (CI-enforced). Router with :params, middleware chain (c.next()), compile-time JSON encoder, gzip middleware on its own DEFLATE encoder, static files with ETag, ranges and precompressed .br/.gz copies. TLS 1.3 on the same workers: the common handshake (X25519, RSA-PSS) and the AES-GCM records on its own code, the rest on mbedtls, the TLS library V ships; certificates reloaded when the files change. HTTP/2 on the same workers and through the same router and Ctx: over TLS by ALPN and cleartext with prior knowledge, its own HPACK, flow control and RFC 9113 limits. HTTP/3 on its own QUIC (RFC 9000/9001/9002) and QPACK, over UDP on the same workers, port and router, with recvmmsg/sendmmsg and UDP GSO. WebSocket (RFC 6455) on the same workers, messages handed over as views into the read buffer. A quiet connection holds no buffers (they are lent per event). Request framing is smuggling-hardened (Content-Length and chunked) and fuzzed in CI. async-db and fortunes go through viltrum's own Postgres client (wire protocol v3, SCRAM-SHA-256): each worker keeps a few server connections and pipelines prepared statements on them, and the request waits deferred until its result resumes it on the same worker; fortunes renders with viltrum's own template engine (Mustache syntax, escaped by default, no allocation per page). gRPC unary through the same router over HTTP/2: messages are V structs, encoded and decoded at compile time by viltrum's protobuf codec (Ctx.grpc_read, Ctx.grpc_reply), and grpc-status goes out as a trailer field. Default configuration.",
     "repo": "https://github.com/Tuntii/viltrum",
     "type": "experimental",
     "engine": "viltrum",
@@ -3112,7 +3364,7 @@
   },
   "wastnet": {
     "dir": "wastnet",
-    "description": "wastnet 1.0.3 annotation MVC (wastnet-mvc: @RestController / @Endpoint / @PathParam / @WebSocket) on top of its own zero-dependency Java NIO engine. Standard configuration: a single AnnotationRouterHandler is shared by four listeners - :8080 plaintext HTTP/1.1 (carrying the WebSocket upgrade), :8081 HTTP/1.1 + TLS advertising ALPN http/1.1, :8082 h2c prior-knowledge, :8443 h2 over TLS with ALPN h2. Static files go through the framework's HttpResourceRoute (sendfile zero-copy, ETag/Last-Modified); dynamic JSON responses are compressed by the framework's built-in GZIP (HttpOptions.GZIP) and JSON is serialized per request by wast, the library wastnet's own MVC layer uses. Each listener gets a worker pool sized to the 64 available cores, and HTTP/1.1 pipelining is enabled through HttpOptions.PIPELINE_ENABLED (it is off by default). Both are documented production settings.",
+    "description": "wastnet on its own zero-dependency Java NIO engine. Routing and path/query params through the wastnet-mvc annotation API (@RestController / @Endpoint / @PathParam / @WebSocket), JSON via wast, the library the MVC layer serializes with, gzip through the framework's built-in response compression on :8080, static files through HttpResourceRoute with sendfile, ETag and pre-compressed-asset detection, gRPC unary over h2 with protobuf-java codecs, and Postgres through HikariCP and JDBC. HTTP/1.1 on :8080 (carrying the WebSocket upgrade), HTTP/1.1 over TLS on :8081, h2c on :8082, h2 over TLS on :8443, one worker pool per listener sized to the available cores.",
     "repo": "https://github.com/wycst02/wastnet",
     "type": "experimental",
     "engine": "wastnet",

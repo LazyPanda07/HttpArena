@@ -21,6 +21,12 @@ H2C_PORT=8082     # h2c prior-knowledge (baseline-h2c, json-h2c profiles)
 # Run settings — can be overridden via env vars at invocation time.
 DURATION="${DURATION:-5s}"
 RUNS="${RUNS:-3}"
+# CPU cool-downs, in seconds: before every test - a profile at one connection count - and
+# between the runs of a test. Every run then starts on a CPU that has idled rather than one still
+# hot from the load (or the image build) before it, so no run, and no entry, inherits another's
+# heat. 0 skips them.
+COOLDOWN_TEST="${COOLDOWN_TEST:-30}"
+COOLDOWN_RUN="${COOLDOWN_RUN:-15}"
 THREADS="${THREADS:-64}"
 # The async profile's generator thread count, separately settable. It gets its own
 # knob because the profile is closed-loop - every connection holds one request for
@@ -76,24 +82,16 @@ HARD_NOFILE=$(ulimit -Hn 2>/dev/null || echo 1048576)
 [[ "$HARD_NOFILE" =~ ^[0-9]+$ ]] || HARD_NOFILE=1048576
 ulimit -n "$HARD_NOFILE" 2>/dev/null || true
 
-# The held-connection profiles' server container. HARD_NOFILE is whatever the
-# shell running the harness was given, which can be below the fleet; these
-# profiles need a socket per connection plus the server's own, so the container
+# The held-connection profile's server container. HARD_NOFILE is whatever the
+# shell running the harness was given, which can be below the fleet; the
+# profile needs a socket per connection plus the server's own, so the container
 # gets these instead (capped at fs.nr_open, which system_tune_held_connections
 # raises). The memory cap keeps an entry from taking the host down with it: it
-# is OOM-killed and the run reports what it held.
-#
-# The 5M caps are what the 251 GiB bench host has left after the fleet itself:
-# ~4 KiB of gcannon and ~8 KiB of kernel (both sockets and a conntrack entry)
-# per connection is ~57 GiB at five million; a server spending ~25 KiB per
-# connection fits in 128g. The million-connection profiles (connections-1m-tls,
-# connections-1m) get the 1M caps. Over TLS the kernel adds ~4 KiB of TLS
-# state per socket on each side that uses it, so the fleet costs ~20 KiB a
-# connection, ~19 GiB at a million, besides the server.
+# is OOM-killed and the run reports what it held. The fleet itself takes ~4 KiB
+# of gcannon and ~8 KiB of kernel (both sockets and a conntrack entry) per
+# connection, ~11 GiB at a million, besides the server.
 CONN1M_NOFILE="${CONN1M_NOFILE:-2097152}"
 CONN1M_MEM_LIMIT="${CONN1M_MEM_LIMIT:-96g}"
-CONN5M_NOFILE="${CONN5M_NOFILE:-8388608}"
-CONN5M_MEM_LIMIT="${CONN5M_MEM_LIMIT:-128g}"
 
 # Between held-connection runs the harness waits for the host's TCP socket
 # count to come back down (system.sh, held_conn_drain) instead of sleeping: to
@@ -104,12 +102,9 @@ HELD_CONN_DRAIN_SLACK="${HELD_CONN_DRAIN_SLACK:-50000}"
 HELD_CONN_DRAIN_STALL="${HELD_CONN_DRAIN_STALL:-30}"
 HELD_CONN_DRAIN_TIMEOUT="${HELD_CONN_DRAIN_TIMEOUT:-600}"
 
-# "<nofile> <memory cap>" for a held-connection profile's server container.
+# "<nofile> <memory cap>" for the held-connection profile's server container.
 held_conn_limits() {
-    case "$1" in
-        connections-5m)     echo "$CONN5M_NOFILE $CONN5M_MEM_LIMIT" ;;
-        *)                  echo "$CONN1M_NOFILE $CONN1M_MEM_LIMIT" ;;
-    esac
+    echo "$CONN1M_NOFILE $CONN1M_MEM_LIMIT"
 }
 
 # Postgres sidecar.
@@ -122,6 +117,14 @@ log()   { echo "[$(date +%H:%M:%S)] $*"; }
 info()  { echo "[info] $*"; }
 warn()  { echo "[warn] $*" >&2; }
 fail()  { echo "[FAIL] $*" >&2; exit 1; }
+
+# cooldown <seconds> <why>: a pause for the CPU to cool down between measurements, announced in
+# the log, so that a run's timeline tells the pauses from the tests.
+cooldown() {
+    [ "${1:-0}" -gt 0 ] 2>/dev/null || return 0
+    info "cooling down ${1}s ($2)"
+    sleep "$1"
+}
 banner() {
     echo ""
     echo "=============================================="
@@ -182,7 +185,7 @@ dump_benchmark_logs() {
 
 save_benchmark_logs() {
     local profile="$1" conns="$2"
-    local log_dir="$ROOT_DIR/site/static/logs/$profile/$conns"
+    local log_dir="${LOGS_DIR:-$ROOT_DIR/site/static/logs}/$profile/$conns"
     mkdir -p "$log_dir"
     local log_file="$log_dir/${FRAMEWORK}.log"
     if [ -n "${GATEWAY_PROJECT:-}" ]; then

@@ -45,13 +45,12 @@ OUT = ROOT / "site" / "leaderboard" / "data.js"
 #
 # The three flags are three leagues, not three strictness levels. engineScored
 # narrows the framework set — an engine is scored on a subset of what a
-# framework is. infraScored does not: proxies are scored on Pipelined, which
-# frameworks stopped scoring in #1058, so `is` is read on its own rather than
+# framework is. infraScored does not: proxies are scored on Static TLS, which
+# frameworks stopped scoring in #1290, so `is` is read on its own rather than
 # behind `s`. scoredForType() in index.html is the one place that decides.
 CATALOG = [
     ("Connection", [
         ("baseline",     "Baseline",    "Mixed GET/POST with query parsing.",       [4096,16384],    [4096],     True,True,True),
-        ("pipelined",    "Pipelined",   "16x batched HTTP/1.1 pipelining (reference).", [4096,16384],    [4096],     False,False,True),
         ("limited-conn", "Short-lived", "Connections close after 10 requests.",     [4096],          [4096],     True,True,True),
     ]),
     ("Concurrency", [
@@ -61,27 +60,28 @@ CATALOG = [
         # application handler to await in.
         ("async", "Async Delay", "A 10ms wait named in the route, at 32K held connections.",
                                                     [32000],             [32000],         True,True,False),
-        # The held-connection profiles: a fleet of keep-alive connections held
+        # Uneven-con: the baseline GET on 64,000 connections, measured with every
+        # connection busy and again once the connections of all but two of the server's
+        # CPUs have gone quiet. The rps is the second window's; the row keeps the
+        # first's (even_rps) and the ratio (skew_ratio). Reference-only while
+        # the first field is measured.
+        ("uneven-con", "UNEVEN-CON", "The baseline GET once the connections of all but two of the server's CPUs have gone quiet, 1,024 busy (reference).",
+                                                    [64000],             [64000],         False,False,False),
+        # The held-connection profile: a fleet of keep-alive connections held
         # open, with the baseline GET paced across it at one request per
-        # connection every four seconds. They sit here because what they vary is
+        # connection every four seconds. It sits here because what it varies is
         # how many connections are open, which is this group's question. Paced,
-        # so they carry a fixed-rate score (latency_score.HELD): what holding the
+        # so it carries a fixed-rate score (latency_score.HELD): what holding the
         # fleet costs - CPU per request, memory, p50 and p99 - against the best
         # in the field, times the share of the rate delivered.
         #
-        # CON-1M: a million at 250K req/s on zrk 3.0.2, one process per loopback
-        # address (scripts/zrk_fanout.py). CON-1M-TLS: a million TLS 1.3 sessions
-        # at 250K req/s on gcannon. Both scored for frameworks and engines, not
-        # infrastructure, like the other fixed-rate profiles.
-        ("connections-1m", "CON-1M", "Score out of 100: CPU per request, memory, p50 and p99 latency with one million held connections at 250K req/s.",
+        # CON-1M: a step ramp on gcannon, from 1,024 connections, 100K
+        # more a step, up to a million, stopped at the first step whose connections
+        # fail or whose p99 goes over 1 s (after up to three windows); the row is the last step that passed (latency_score.RAMPED). Scored
+        # for frameworks and engines, not infrastructure, like the other
+        # fixed-rate profiles.
+        ("connections-1m", "CON-1M", "Score out of 100: connections held on a ramp to one million (100K a step, one request per connection every 4 s), times CPU per request, memory per connection, p50 and p99 at the last step held.",
                                                     [1000000],           [1000000],       True,True,False),
-        ("connections-1m-tls", "CON-1M-TLS", "Score out of 100: CPU per request, memory, p50 and p99 latency with one million TLS 1.3 sessions held at 250K req/s.",
-                                                    [1000000],           [1000000],       True,True,False),
-        # CON-5M: five million at 1.25M req/s on gcannon. Reference-only, and it
-        # runs only for the entries on scripts/connections-5m-allowlist.json: the
-        # server may grow to 128 GiB, so the field is chosen rather than open.
-        ("connections-5m", "CON-5M", "Score out of 100 (reference): CPU per request, memory, p50 and p99 latency with five million held connections at 1.25M req/s.",
-                                                    [5000000],           [5000000],       False,False,False),
     ]),
     ("Efficiency", [
         # Scored, on the same terms as latency-1m below: the rate is pinned, so
@@ -104,6 +104,12 @@ CATALOG = [
                                                     [1024],              [1024],          True,True,False),
     ]),
     ("Workload", [
+        # A JSON document of any structure posted, parsed into a dynamic
+        # tree and sent back: deserialization as well as serialization.
+        # Scored for frameworks and engines (a proxy has no JSON to parse), at
+        # weight 0 while it is new: see NEW_TESTS.
+        ("json",      "JSON",       "Any JSON document posted, parsed into a dynamic tree and sent back.",
+                                                    [4096],              [4096],          True,True,False),
         ("json-comp", "JSON Comp", "gzip/brotli content negotiation.",         [4096,16384],        [4096,16384],    True,False,False),
         ("json-tls",  "JSON TLS",        "JSON over HTTP/1.1 + TLS.",                [4096],              [4096],          True,True,True),
         # Paced like the latency profiles, and scored the same way: the rate is
@@ -156,17 +162,28 @@ CATALOG = [
 # Weights. A profile's 0-1000 is multiplied by its weight before the composite
 # adds it up: 0 where the profile is not scored for the entry's league, 1 for any
 # other profile - except the ones in a group here. Each pair measures one thing
-# twice (holding a million connections, with and without TLS; CPU and tails at a
-# pinned rate, saturating and near idle; JSON, compressed and over TLS), so the
-# scored profiles of a group share a weight of 1 between them - 0.5 apiece - and
-# count as one test. A league that scores only one of a pair gives that one the
-# whole 1. The user: "lets group up some tests so their sum weight should be 1".
+# twice (CPU and tails at a pinned rate, saturating and near idle; JSON,
+# compressed and over TLS), so the scored profiles of a group share a weight of
+# 1 between them - 0.5 apiece - and count as one test. A league that scores only
+# one of a pair gives that one the whole 1. The user: "lets group up some tests
+# so their sum weight should be 1".
 # Carried on each profile in data.js as "group"; weightForType() in index.html
 # and _weight_for() below read it.
 WEIGHT_GROUP = {
-    "connections-1m": "connections", "connections-1m-tls": "connections",
     "latency-1m": "latency", "latency-10k": "latency",
     "json-comp": "json", "json-tls": "json",
+}
+
+# New tests. A profile here is scored - it has its column, its ranking and its
+# medals - but enters the composite with weight 0 while it is new, so a test
+# the field has not taken up yet moves nobody's composite. The text is the mark
+# its header carries. The user: "make the test scored but weight x0 and ...
+# add a mark that says 'new test, weight 0 for first week'". Carried on the
+# profile in data.js as "newTest"; weightForType() in index.html and
+# _weight_for() below give it 0, and keep it out of its group's share. Take a
+# profile out of here to give it its weight.
+NEW_TESTS = {
+    "json": "New test, weight 0 for first week",
 }
 
 # Fields kept per result row. tpl_* only emitted when present (api/gateway/prod).
@@ -184,14 +201,20 @@ TPL_FIELDS = ("tpl_baseline", "tpl_json", "tpl_upload", "tpl_static", "tpl_async
 # Efficiency-only. Emitted like TPL_FIELDS - only where present - so the
 # other ~2,300 rows in data.js do not each grow four nulls.
 EFF_FIELDS = ("cpu_usec", "cpu_per_req_us", "rate_ratio", "target_rate",
-              "p99_9_latency", "connections_open", "p50_latency")
+              "p99_9_latency", "connections_open", "p50_latency",
+              "connections_reached", "ramp_stopped",
+              # uneven-con: the window with every connection busy (its rate and
+              # the server's CPU over it), and the skewed one's rps (the
+              # row's) over it
+              "even_rps", "skew_ratio", "even_cpu", "even_cpu_per_req_us")
 
 # Map each benchmark profile to its Knowledge Base "Implementation Guidelines"
 # page (docs ids differ from profile ids; TLS gRPC variants share one page).
 PROFILE_DOC = {
     "baseline":         "test-profiles/h1/baseline/implementation",
-    "pipelined":        "test-profiles/h1/pipelined/implementation",
     "limited-conn":     "test-profiles/h1/short-lived/implementation",
+    "uneven-con":       "test-profiles/h1/uneven-con/implementation",
+    "json":             "test-profiles/h1/json/implementation",
     "json-comp":        "test-profiles/h1/json-compressed/implementation",
     "json-tls":         "test-profiles/h1/json-tls/implementation",
     "8gbit":           "test-profiles/h1/8gbit/implementation",
@@ -199,9 +222,7 @@ PROFILE_DOC = {
     "async":            "test-profiles/h1/async/implementation",
     "latency-1m":      "test-profiles/h1/latency-1m/implementation",
     "latency-10k":     "test-profiles/h1/latency-10k/implementation",
-    "connections-1m":     "test-profiles/h1/connections/implementation",
-    "connections-1m-tls": "test-profiles/h1/connections/implementation",
-    "connections-5m":     "test-profiles/h1/connections/implementation",
+    "connections-1m":   "test-profiles/h1/connections/implementation",
     # The database profiles rank on their own board but keep their docs under
     # h1/: those pages are linked from outside, so their URLs stay.
     "async-db":         "test-profiles/h1/async-database/implementation",
@@ -555,7 +576,7 @@ def _md_to_html(body, curdir, ids):
 
 def _typerules(a, curdir, ids):
     spec = [("standard", "Standard", "#22c55e"), ("tuned", "Tuned", "#eab308"), ("engine", "Engine", "#dc2626")]
-    # Infrastructure is scored on 11 of the profiles, not all of them, so its tab
+    # Infrastructure is scored on some of the profiles, not all of them, so its tab
     # appears only where the page actually states a rule for it. The other three
     # always render — an empty Standard panel is a page to fix, an absent
     # Infrastructure one just means proxies don't run that profile.
@@ -740,6 +761,8 @@ def _round_views(bundle):
                         "scored": s, "engineScored": es, "infraScored": isf}
                 if WEIGHT_GROUP.get(pid):
                     prof["group"] = WEIGHT_GROUP[pid]
+                if NEW_TESTS.get(pid):
+                    prof["newTest"] = NEW_TESTS[pid]
                 if PROFILE_DOC.get(pid):
                     prof["doc"] = PROFILE_DOC[pid]
                 profiles.append(prof)
@@ -1142,8 +1165,8 @@ def _doc_source_path(did):
 
 
 def write_sitemap(content, fw_entries=(), lang_pages=(), compare_pages=(), views=()):
-    """Root, every view of the board, /frameworks/, /compare/, every language summary and comparison, every
-    framework and every /docs/<id>/."""
+    """Root, every view of the board, /frameworks/, /compare/, /sponsors/, /tiers/, every language
+    summary and comparison, every framework and every /docs/<id>/."""
     # frameworks.json is in here because it supplies the type, mode, language,
     # repo and description on every framework page - dating those pages from the
     # results alone missed metadata edits entirely.
@@ -1154,6 +1177,10 @@ def write_sitemap(content, fw_entries=(), lang_pages=(), compare_pages=(), views
     urls.append((SITE + "/frameworks/", newest))
     if compare_pages:
         urls.append((SITE + "/compare/", newest))
+    # dated from its own source, not the benchmark data's
+    sp_src = str(SPONSORS.relative_to(ROOT))
+    urls.append((SITE + "/sponsors/", _last_commit_dates(sp_src).get(sp_src)))
+    urls.append((SITE + "/tiers/", newest))
     for lang in compare_pages:
         urls.append((SITE + _compare_url(lang), newest))
     # A framework page is dated from the whole corpus, not from its own results
@@ -1297,16 +1324,16 @@ _LAT_CACHE: dict[str, dict] = {}
 def lat_scores(pid):
     if pid in _LAT_CACHE:
         return _LAT_CACHE[pid]
-    # The exact profile's keys: "connections-1m-" also starts every
-    # "connections-1m-tls-<conns>" key. p50 and mem are read by the
-    # held-connection profiles' score only (latency_score.HELD).
+    # The exact profile's keys, not every key that starts with its id. p50 and
+    # mem are read by the held-connection score only (latency_score.HELD).
     rows = [{"fw": r.get("framework") or r.get("fw"),
              "rps": r.get("rps") or 0,
              "cpu": r.get("cpu_per_req_us"),
              "p99": _lat.to_us(r.get("p99_latency")),
              "mean": _lat.to_us(r.get("avg_latency")),
              "p50": _lat.to_us(r.get("p50_latency")),
-             "mem": _lat.to_mib(r.get("memory"))}
+             "mem": _lat.to_mib(r.get("memory")),
+             "reached": _lat.reached_of(r)}
             for key, rs in RESULTS.items()
             if key.startswith(pid + "-") and key[len(pid) + 1:].isdigit()
             for r in rs]
@@ -1323,7 +1350,7 @@ def lat_scores(pid):
 def _scored_type(p, t):
     """scoredForType() in index.html, for one profile and one entry type.
     infraScored is read before the `scored` short-circuit, not behind it: the
-    infra set is not a subset of the framework set — it counts Pipelined, which
+    infra set is not a subset of the framework set - it counts Static TLS, which
     frameworks do not."""
     if t == "infrastructure":
         return bool(p["infraScored"])
@@ -1341,15 +1368,17 @@ def _scored_for(prof, meta, pid, fw):
 
 def _weight_for(prof, pid, t):
     """weightForType() in index.html: what a profile's 0-1000 is multiplied by in
-    the composite of an entry of type `t`. 0 where it is not scored; 1 split
-    evenly over the scored profiles of its WEIGHT_GROUP; 1 for any other."""
+    the composite of an entry of type `t`. 0 where it is not scored, and for a
+    new test (NEW_TESTS); 1 split evenly over the scored profiles of its
+    WEIGHT_GROUP that are not new; 1 for any other."""
     p = prof[pid]
-    if not _scored_type(p, t):
+    if not _scored_type(p, t) or p.get("newTest"):
         return 0.0
     g = p.get("group")
     if not g:
         return 1.0
-    return 1.0 / sum(1 for q in prof.values() if q.get("group") == g and _scored_type(q, t))
+    return 1.0 / sum(1 for q in prof.values()
+                     if q.get("group") == g and not q.get("newTest") and _scored_type(q, t))
 
 
 # Framework tiers are the only ones graded on completeness. Engine and
@@ -1498,10 +1527,10 @@ def badge_composite(agg, profiles, meta, scope, types, show_tuned=True, lang=Non
                 # `any_result` is the board's row test and is deliberately wider
                 # than the score: an entry whose only results in this family sit
                 # on profiles that do not count for its tier still occupies a
-                # row, at 0. pico is one — an engine whose h1 results are json
-                # (not engineScored) and pipelined (reference-only). Dropping
-                # those rows here made the badge's field one short of what the
-                # board renders, which is a number people can count (#1149).
+                # row, at 0. pico was one, an engine whose h1 results all sat on
+                # profiles engines are not scored on. Dropping those rows here
+                # made the badge's field one short of what the board renders,
+                # which is a number people can count (#1149).
                 any_result = True
                 if is_scored(pid, fw):
                     # 0-1000 per profile, times the profile's weight; mirrors
@@ -2021,8 +2050,8 @@ def write_llms_txt(tree, content, families, fw_lang, current, round_name, profil
         "a page of its own, linked below, with its table in the HTML. The composite rankings are "
         "repeated here as text. Scores are the composite: each profile is worth its weight times "
         "1,000 to the best entry in the field - a weight of 1, or 0.5 apiece for two profiles that "
-        "measure one thing (CON-1M and CON-1M-TLS, Latency-1M and Latency-10K, JSON Compressed and "
-        "JSON TLS) - and a framework's score is the sum over the profiles of that family, scaled "
+        "measure one thing (Latency-1M and Latency-10K, JSON Compressed and JSON TLS) - and a "
+        "framework's score is the sum over the profiles of that family, scaled "
         "by its completeness factor - the entry loses 2.5% for each of routing, middleware, the "
         "request it hands you and the response it builds that it does not do, so the factor runs "
         "from 1.00 down to 0.90. Engine and infrastructure entries are not graded on it.",
@@ -2099,6 +2128,226 @@ def write_llms_txt(tree, content, families, fw_lang, current, round_name, profil
     (GEN / "llms.txt").write_text("\n".join(short), encoding="utf-8")
     (GEN / "llms-full.txt").write_text("\n".join(full), encoding="utf-8")
     return (GEN / "llms.txt").stat().st_size, (GEN / "llms-full.txt").stat().st_size
+
+
+# ── the rulebook: /rules.json, what http-arena.com/mcp hands agents reviewing a PR ──
+#
+# The rules are the Knowledge Base, not a copy of it. A page that states rules says whom they
+# bind in its front matter, `rules: <scope>`. Each `##` section of such a page is one rule,
+# named <page>#<the heading's id on the site>, so a review can cite it by a link that opens
+# on it. Every profile's type-rules box, Implementation Guidelines and Validation page go
+# beside them, and add-framework/reviewing/ is the procedure. site/lambda/Review.cs serves
+# the published file to agents; nothing in it is written anywhere else.
+
+RULE_SCOPES = ("all", "framework", "standard", "tuned", "engine", "infrastructure")
+RULE_REVIEW = "add-framework/reviewing"
+RULE_META = "add-framework/meta-json"
+RULE_SPEC = "test-profiles/compliance/implementation"
+TYPE_RULE_LABELS = (("standard", "Standard"), ("tuned", "Tuned"), ("engine", "Engine"),
+                    ("infrastructure", "Infrastructure"))
+# the suites `spec` in meta.json may list, as test-profiles/compliance/ names them
+SPEC_SUITES = ("h1", "h2", "h3", "ws")
+
+
+def _front(md_path, key):
+    """One value of a docs page's front matter, "" where it has none."""
+    text = md_path.read_text(encoding="utf-8")
+    if not text.startswith("---"):
+        return ""
+    end = text.find("\n---", 3)
+    for line in text[3:end if end != -1 else None].splitlines():
+        if line.strip().startswith(key + ":"):
+            return line.split(":", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+def _agent_md(body, curdir, selfid, ids):
+    """A page's markdown as an agent reads it: the shortcodes written out, every link absolute."""
+    global _SELF, _IDS
+    _SELF, _IDS = selfid, ids
+
+    def typerules(m):
+        a = _attrs(m.group(1))
+        return "\n\n".join("**%s:** %s" % (label, a[k]) for k, label in TYPE_RULE_LABELS if a.get(k))
+
+    def tabs(m):
+        items = [s.strip() for s in _attrs(m.group(1)).get("items", "").split(",") if s.strip()]
+        conts = re.findall(r"\{\{<\s*tab\s*>\}\}(.*?)\{\{<\s*/tab\s*>\}\}", m.group(2), flags=re.S)
+        return "\n\n".join("**%s:**\n\n%s" % (items[i] if i < len(items) else "Tab %d" % (i + 1),
+                                               c.strip()) for i, c in enumerate(conts))
+
+    def cards(m):
+        return "\n".join("- [%s](%s): %s" % (a.get("title", ""), a.get("link", ""), a.get("subtitle", ""))
+                         for a in map(_attrs, re.findall(r"\{\{<\s*card\s+(.*?)\s*>\}\}", m.group(1),
+                                                         flags=re.S)))
+
+    def link(m):
+        label, href = m.group(m.lastindex - 1), m.group(m.lastindex)
+        kind, target, anchor = _resolve(href, curdir, ids)
+        if kind == "doc":
+            url = SITE + _doc_url(target) + ("#" + anchor if anchor else "")
+        elif kind == "anchor":
+            url = SITE + _doc_url(selfid) + "#" + anchor
+        else:
+            url = SITE + target if target.startswith("/") else target
+        return "[%s](%s)" % (label, url)
+
+    body = re.sub(r"\{\{<\s*type-rules\s+(.*?)\s*>\}\}", typerules, body, flags=re.S)
+    body = re.sub(r"\{\{<\s*tabs\s+(.*?)\s*>\}\}(.*?)\{\{<\s*/tabs\s*>\}\}", tabs, body, flags=re.S)
+    body = re.sub(r"\{\{<\s*cards\s*>\}\}(.*?)\{\{<\s*/cards\s*>\}\}", cards, body, flags=re.S)
+    body = re.sub(r"\{\{[<%].*?[>%]\}\}", "", body, flags=re.S)
+    # links last, and outside code, which shows what it shows: a fenced block is skipped whole, and
+    # one pass takes either an inline code span, left as it is, or a link, whose label may hold code
+    inline = re.compile(r"(``.+?``|`[^`\n]*`)|(?<!!)\[((?:[^\]`]|`[^`\n]*`)+)\]\(([^)\s]+)\)")
+    parts = re.split(r"(^```.*?^```[ \t]*$)", body, flags=re.S | re.M)
+    for i in range(0, len(parts), 2):
+        parts[i] = inline.sub(lambda m: m.group(1) or link(m), parts[i])
+    return re.sub(r"\n{3,}", "\n\n", "".join(parts)).strip()
+
+
+def _rule_sections(key, title, md, url):
+    """A rule page cut at its `##` headings, each one rule; the text above the first is the page's own."""
+    out, head, buf, fence = [], None, [], False
+
+    def flush():
+        text = "\n".join(buf).strip()
+        if head is None:
+            if text:
+                out.append({"id": key, "title": title, "url": url, "markdown": text})
+        else:
+            anchor = _slug(head)
+            out.append({"id": key + "#" + anchor, "title": head, "url": url + "#" + anchor,
+                        "markdown": "## " + head + "\n\n" + text})
+
+    for line in md.split("\n"):
+        if line.startswith("```"):
+            fence = not fence
+        if not fence and line.startswith("## "):
+            flush()
+            head, buf = line[3:].strip(), []
+            continue
+        buf.append(line)
+    flush()
+    return out
+
+
+def build_rulebook():
+    """The rulebook as one document: the rule pages, every profile's rules, contract and
+    validation, the review procedure, and what meta.json may hold."""
+    pages = []
+    for p in DOCS.rglob("*.md"):
+        rel = p.relative_to(DOCS)
+        cur = "" if rel.parent.as_posix() == "." else rel.parent.as_posix()
+        pages.append((p, cur if p.name == "_index.md" else rel.with_suffix("").as_posix(), cur))
+    ids = {did for _, did, _ in pages}
+    source = {did: (p, cur) for p, did, cur in pages}
+
+    def md(did, text=None):
+        p, cur = source[did]
+        return _agent_md(_strip_frontmatter(p.read_text(encoding="utf-8")) if text is None else text, cur, did, ids)
+
+    def boxed(did):
+        """A profile page's type-rules box, each rule with its links made absolute, and the page without
+        the box: the tools print the rules on their own, so the contract does not repeat them."""
+        raw = _strip_frontmatter(source[did][0].read_text(encoding="utf-8"))
+        box = re.search(r"\{\{<\s*type-rules\s+(.*?)\s*>\}\}", raw, flags=re.S)
+        if not box:
+            return {}, md(did, raw)
+        rules = {k: md(did, v) for k, v in _attrs(box.group(1)).items() if k in dict(TYPE_RULE_LABELS) and v.strip()}
+        return rules, md(did, raw[:box.start()] + raw[box.end():])
+
+    rule_pages, keys = [], set()
+    # by whom they bind, widest first, and the implementation rules ahead of the pages beside them
+    def order(t):
+        scope = _front(t[0], "rules")
+        return (RULE_SCOPES.index(scope) if scope in RULE_SCOPES else -1,
+                "implementation-rules" not in t[1], t[1])
+
+    for p, did, _cur in sorted(pages, key=order):
+        scope = _front(p, "rules")
+        if not scope:
+            continue
+        if scope not in RULE_SCOPES:
+            raise SystemExit(f"{p.relative_to(ROOT)}: rules: {scope!r} is none of {', '.join(RULE_SCOPES)}")
+        key = did.rsplit("/", 1)[-1]
+        if key in keys:
+            raise SystemExit(f"{p.relative_to(ROOT)}: a second rule page named {key!r}")
+        keys.add(key)
+        title, _ = _frontmatter(p)
+        url = SITE + _doc_url(did)
+        # `rules_profiles: a b` binds the page only on those profiles; `rules_index: true` marks a page
+        # of reference that entry_rules lists rather than prints
+        bound = _front(p, "rules_profiles").split()
+        unknown = [pid for pid in bound if pid not in PROFILE_DOC]
+        if unknown:
+            raise SystemExit(f"{p.relative_to(ROOT)}: rules_profiles names no profile: {', '.join(unknown)}")
+        rule_pages.append({"key": key, "title": title, "scope": scope, "url": url, "profiles": bound,
+                           "index": _front(p, "rules_index") == "true",
+                           "rules": _rule_sections(key, title, md(did), url)})
+
+    profiles = []
+    for cat, rows in CATALOG:
+        for pid, label, blurb, _explorer, _scored, s, es, is_ in rows:
+            did = PROFILE_DOC[pid]
+            vdid = did.rsplit("/", 1)[0] + "/validation"
+            rules, contract = boxed(did)
+            profiles.append({
+                "id": pid, "label": label, "blurb": blurb, "category": cat,
+                "family": FAMILY_OF_CAT.get(cat, "h1"),
+                "familyLabel": SCOPE_NAME.get(FAMILY_OF_CAT.get(cat, "h1"), cat),
+                "scored": {"framework": s, "engine": es, "infrastructure": is_},
+                # weight 0 while new: it counts toward no composite, nor toward coverage, yet
+                "new": pid in NEW_TESTS,
+                "url": SITE + _doc_url(did),
+                "rules": rules,
+                "implementation": contract,
+                "validationUrl": SITE + _doc_url(vdid) if vdid in source else "",
+                "validation": md(vdid) if vdid in source else "",
+            })
+
+    # the /spec route the compliance suites run against: no profile of the board, but a contract
+    # every entry keeps whose `spec` lists h1 or h2
+    rules, contract = boxed(RULE_SPEC)
+    vdid = RULE_SPEC.rsplit("/", 1)[0] + "/validation"
+    spec = {"id": "spec", "label": "Compliance (/spec)", "blurb": "The route the protocol-compliance suites run against; nothing on it is measured.",
+            "category": "Compliance", "family": "spec", "familyLabel": "Compliance",
+            "scored": {"framework": False, "engine": False, "infrastructure": False}, "new": False,
+            "url": SITE + _doc_url(RULE_SPEC),
+            "rules": rules,
+            "implementation": contract,
+            "validationUrl": SITE + _doc_url(vdid) if vdid in source else "",
+            "validation": md(vdid) if vdid in source else ""}
+
+    # the keys meta.json may hold: the first column of meta-json.md's table of fields
+    meta_md = source[RULE_META][0].read_text(encoding="utf-8")
+    meta_keys = re.findall(r"^\|\s*`([a-z_]+)`\s*\|", meta_md.split("## Fields", 1)[-1].split("\n## ", 1)[0], flags=re.M)
+
+    review_title, _ = _frontmatter(source[RULE_REVIEW][0])
+    try:
+        commit = _git(["git", "rev-parse", "HEAD"]).strip()
+    except Exception:
+        commit = ""
+    return {
+        "site": SITE,
+        "commit": commit,
+        "review": {"id": RULE_REVIEW.rsplit("/", 1)[-1], "title": review_title,
+                   "url": SITE + _doc_url(RULE_REVIEW), "markdown": md(RULE_REVIEW)},
+        "pages": rule_pages,
+        "profiles": profiles,
+        "spec": spec,
+        "meta": {"types": [*CMP_TYPES, "engine", "infrastructure"], "frameworkTypes": list(CMP_TYPES),
+                 "modes": ["standard", "tuned"], "axes": list(CMP_AXES),
+                 "spec": list(SPEC_SUITES),
+                 "keys": meta_keys, "url": SITE + _doc_url(RULE_META)},
+    }
+
+
+def write_rulebook():
+    book = build_rulebook()
+    GEN.mkdir(parents=True, exist_ok=True)
+    out = GEN / "rules.json"
+    out.write_text(json.dumps(book, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return sum(len(p["rules"]) for p in book["pages"]), len(book["profiles"]), out.stat().st_size
 
 
 def _static_table(heads, rows, fw_lang, note):
@@ -2225,7 +2474,7 @@ def _board_seo(rows, fw_lang, current, round_name, n_profiles, n_entries,
     return qa, (
         "<h2>What HttpArena measures</h2>"
         "<p>Every framework, HTTP engine and reverse proxy in the ranking above runs the same "
-        "%d test profiles - plain and pipelined requests, JSON, compression, TLS, uploads, static "
+        "%d test profiles - plain requests, JSON, compression, TLS, uploads, static "
         "files, Postgres, templates and mixed endpoints - on one dedicated machine, in a "
         "container pinned to its own cores. Nothing is self-reported: the implementations are in "
         "the public repository and the raw numbers behind every row are published with them.</p>"
@@ -2775,6 +3024,55 @@ def _fw_compare(fw, lang, scopes, lang_url, has_compare=False):
                       + body + "</tbody></table>") + links)
 
 
+def _median(xs):
+    xs = sorted(xs)
+    return xs[len(xs) // 2] if xs else 0.0
+
+
+def _fixed(v, d):
+    """v to d decimals, halves away from zero, thousands grouped. Spelled out
+    rather than left to "%.*f": Python rounds an exact half to even and toFixed()
+    rounds it up, and fixed() in _CMP_JS has to print the same digits."""
+    n = int(v * 10 ** d + 0.5)
+    ip, fp = divmod(n, 10 ** d)
+    return "{:,}".format(ip) + ("." + str(fp).zfill(d) if d else "")
+
+
+def _lat_unit(us):
+    """us when the column's typical value is under a millisecond, ms otherwise."""
+    return "us" if _median([u for u in us if u is not None]) < 1000 else "ms"
+
+
+def _lat_cell(u, unit):
+    """One latency in microseconds, printed in its column's unit, which every
+    cell carries (the board writes microseconds as µs); '-' for none."""
+    if u is None:
+        return "-"
+    v = u if unit == "us" else u / 1e3
+    return (_fixed(v, 0 if v >= 1000 else 1 if unit == "us" or v >= 100 else 2 if v >= 1 else 3)
+            + (" \u00b5s" if unit == "us" else " " + unit))
+
+
+def _lat_col(values):
+    """Latencies as one column: every cell in the same unit."""
+    us = [_lat.to_us(v) for v in values]
+    unit = _lat_unit(us)
+    return [_lat_cell(u, unit) for u in us]
+
+
+def _mem_col(values):
+    """Memory as one column, every cell in GiB when the typical value is a
+    gibibyte or more, MiB otherwise."""
+    mib = [_lat.to_mib(v) for v in values]
+    gib = _median([m for m in mib if m is not None]) >= 1024
+
+    def cell(m):
+        if m is None:
+            return "-"
+        return _fixed(m / 1024, 1) + " GiB" if gib else _fixed(m, 0) + " MiB"
+    return [cell(m) for m in mib]
+
+
 def _fw_body(fw, m, lang, ranks, runs, round_name, lang_url="", achievements=(),
              lang_scopes=None, updated="", has_compare=False, spec=None):
     e = _html.escape
@@ -2838,16 +3136,21 @@ def _fw_body(fw, m, lang, ranks, runs, round_name, lang_url="", achievements=(),
         out.append('<h2 id="results">Every result</h2>')
         out.append("<p>%s, %d runs. Requests per second is the best of three; latency, CPU and "
                    "memory come from that run.</p>" % (e(round_name), len(runs)))
+        # one unit per column: the raw strings mix us, ms and s, MiB and GiB from
+        # row to row. Figures right-aligned, so the digits line up down a column.
+        avgs = _lat_col([r.get("avg_latency") for _p, _c, r in runs])
+        p99s = _lat_col([r.get("p99_latency") for _p, _c, r in runs])
+        mems = _mem_col([r.get("memory") for _p, _c, r in runs])
         body = "".join(
-            "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
-            "<td>%s</td></tr>"
+            '<tr><td>%s</td><td>%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td>'
+            '<td class="n">%s</td><td class="n">%s</td><td class="n">%s</td></tr>'
             % (e(p["category"]), e(p["label"]), f"{c:,}",
                f"{round(r.get('rps') or 0):,}" if r.get("rps") else "-",
-               e(r.get("avg_latency") or "-"), e(r.get("p99_latency") or "-"),
-               e(r.get("cpu") or "-"), e(r.get("memory") or "-"))
-            for p, c, r in runs)
-        out.append(_scroll("<table><thead><tr><th>Category</th><th>Profile</th><th>Conns</th>"
-                           "<th>Req/sec</th><th>Avg</th><th>p99</th><th>CPU</th><th>Memory</th></tr>"
+               e(avg), e(p99), e(r.get("cpu") or "-"), e(mem))
+            for (p, c, r), avg, p99, mem in zip(runs, avgs, p99s, mems))
+        out.append(_scroll('<table><thead><tr><th>Category</th><th>Profile</th><th class="n">Conns</th>'
+                           '<th class="n">Req/sec</th><th class="n">Avg</th><th class="n">p99</th>'
+                           '<th class="n">CPU</th><th class="n">Memory</th></tr>'
                            "</thead><tbody>" + body + "</tbody></table>"))
 
     if lang and lang_scopes:
@@ -3294,23 +3597,11 @@ def _cmp_views(profiles, results, entries):
     return out
 
 
-def _lat_human(value):
-    """A latency as the board would print it. The paced profiles are recorded
-    in bare microseconds, so a 9-second tail arrives as "9170944.0us"."""
-    us = _lat.to_us(value)
-    if us is None:
-        return value or ""
-    if us < 1000:
-        return "%.0fus" % us
-    if us < 1e6:
-        return "%.2fms" % (us / 1e3)
-    return "%.2fs" % (us / 1e6)
-
-
 def _cmp_data(views, results, entries):
     """fw -> view key -> [rps, avg, p99, cpu, memory] and, on a fixed-rate
     profile, the profile's own score as a sixth value: the numbers the picker
-    draws."""
+    draws. avg and p99 are microseconds (null when missing): the table picks one
+    unit for its whole p99 column from the pair on screen."""
     data = {fw: {} for fw in entries}
     for key, p, _c in views:
         # Field-wide and the same number the board ranks the column on, so it
@@ -3318,8 +3609,8 @@ def _cmp_data(views, results, entries):
         paced = lat_scores(p["id"]) if p["id"] in _lat.FULL_RATE else None
         for r in results.get(key, []):
             if r["fw"] in data and r.get("rps"):
-                row = [round(r["rps"]), _lat_human(r.get("avg_latency")),
-                       _lat_human(r.get("p99_latency")), r.get("cpu") or "",
+                row = [round(r["rps"]), _lat.to_us(r.get("avg_latency")),
+                       _lat.to_us(r.get("p99_latency")), r.get("cpu") or "",
                        r.get("memory") or ""]
                 if paced is not None:
                     row.append(round(paced.get(r["fw"], 0.0), 1))
@@ -3374,6 +3665,10 @@ CMP_GROUPS = ("Requests per second", "Fixed-rate profiles: score out of 100")
 def _cmp_table(data, views, a, b):
     e = _html.escape
     groups = ([], [])
+    # Both p99 columns in one unit, taken from every p99 the table shows: the two
+    # cells of a row are read against each other. lat() in _CMP_JS does the same.
+    pairs = [(data[a].get(k), data[b].get(k)) for k, _p, _c in views]
+    unit = _lat_unit([r[2] for ra, rb in pairs if ra and rb for r in (ra, rb)])
     for key, p, c in views:
         ra, rb = data[a].get(key), data[b].get(key)
         if not ra or not rb:
@@ -3385,7 +3680,7 @@ def _cmp_table(data, views, a, b):
             '<tr><td>%s</td><td>%s</td><td class="n">%s</td><td class="n">%s</td>'
             '<td class="n">%s</td><td class="n">%s</td><td class="n">%s</td></tr>'
             % (e(p["label"]), f"{c:,}", shown(ma), shown(mb), _cmp_delta(ma, mb),
-               e(ra[2] or "-"), e(rb[2] or "-")))
+               _lat_cell(ra[2], unit), _lat_cell(rb[2], unit)))
     if not groups[0] and not groups[1]:
         return "<p>These two entries share no test profile.</p>"
     body = "".join('<tr class="cmp-sub"><th colspan="7">%s</th></tr>%s'
@@ -3495,6 +3790,12 @@ _CMP_JS = """<script>
   function esc(s){ return String(s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];}); }
   function num(n){ return n.toLocaleString('en-US'); }
   function metric(r){ return r.length>5 ? r[5] : r[0]; }
+  function fixed(v,d){ var p=Math.pow(10,d), n=Math.floor(v*p+0.5), f=String(n%p);
+    while(f.length<d) f='0'+f; return num(Math.floor(n/p))+(d?'.'+f:''); }
+  function unitOf(us){ var xs=us.filter(function(u){return u!=null;}).sort(function(p,q){return p-q;});
+    return (xs.length?xs[Math.floor(xs.length/2)]:0)<1000?'us':'ms'; }
+  function lat(u,unit){ if(u==null) return '-'; var v=unit==='us'?u:u/1e3;
+    return fixed(v, v>=1000?0:(unit==='us'||v>=100)?1:v>=1?2:3)+(unit==='us'?' \\u00b5s':' '+unit); }
   function delta(x,y){ var d=y?(x-y)/y*100:0; d=Math.floor(Math.abs(d)+0.5)*(d<0?-1:1); return (d>0?'+':'')+d+'%'; }
   function composites(x,y){
     var sx=S[x], sy=S[y];
@@ -3504,8 +3805,13 @@ _CMP_JS = """<script>
       +' and '+esc(y)+' among '+esc(L[sy[1]])+', and each league is measured against its own leader.';
   }
   function draw(){
-    var x=a.value, y=b.value, rows=['',''], wx=0, wy=0, both=0;
-    for(var i=0;i<views.length;i++){
+    var x=a.value, y=b.value, rows=['',''], wx=0, wy=0, both=0, p99=[], i;
+    for(i=0;i<views.length;i++){
+      var px=(data[x]||{})[views[i][0]], py=(data[y]||{})[views[i][0]];
+      if(px&&py) p99.push(px[2],py[2]);
+    }
+    var unit=unitOf(p99);
+    for(i=0;i<views.length;i++){
       var v=views[i], rx=(data[x]||{})[v[0]], ry=(data[y]||{})[v[0]];
       if(!rx||!ry) continue;
       var paced=rx.length>5&&ry.length>5, mx=metric(rx), my=metric(ry);
@@ -3513,7 +3819,7 @@ _CMP_JS = """<script>
       rows[paced?1:0]+='<tr><td>'+esc(v[1])+'</td><td>'+num(v[2])+'</td><td class="n">'
            +(paced?mx.toFixed(1):num(mx))+'</td><td class="n">'+(paced?my.toFixed(1):num(my))
            +'</td><td class="n">'+delta(mx,my)+'</td>'
-           +'<td class="n">'+esc(rx[2]||'-')+'</td><td class="n">'+esc(ry[2]||'-')+'</td></tr>';
+           +'<td class="n">'+lat(rx[2],unit)+'</td><td class="n">'+lat(ry[2],unit)+'</td></tr>';
     }
     var body='';
     for(var g=0;g<2;g++) if(rows[g]) body+='<tr class="cmp-sub"><th colspan="7">'+esc(G[g]||'')+'</th></tr>'+rows[g];
@@ -3815,6 +4121,222 @@ def _compare_index_page(langs, updated, og_url=""):
                                      '<a href="/docs/">How the benchmark works</a>')
             + "</div></article></main></div>")
     return head + header + body + _THEME_TOGGLE + "</body></html>"
+
+
+# ── /sponsors/ ───────────────────────────────────────────────────────────────
+# The organizations and people who sponsor HttpArena. The page is built from
+# site/data/sponsors.json: a sponsor is added or removed there, nowhere else.
+SPONSORS = ROOT / "site" / "data" / "sponsors.json"
+SPONSORS_OUT = GEN / "sponsors"
+
+# The organizations' icons, drawn like the nav's: 24x24, stroked in currentColor
+_SP_ICONS = {
+    "spark": '<path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/>'
+             '<path d="m12 8.2 1.3 2.5 2.5 1.3-2.5 1.3L12 15.8l-1.3-2.5L8.2 12l2.5-1.3z"/>',
+    "server": '<rect x="4" y="4" width="16" height="6.5" rx="1.2"/>'
+              '<rect x="4" y="13.5" width="16" height="6.5" rx="1.2"/><path d="M8 7.25h.01M8 16.75h.01"/>',
+}
+_SP_HEART = ('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.4'
+             'A4.1 4.1 0 0 1 12 7.6a4.1 4.1 0 0 1 7.5 2.5c0 5.8-7.5 10.4-7.5 10.4z"/></svg>')
+
+
+def _sponsors_page(sp):
+    """/sponsors/: the organizations, what each gives, and the people who sponsor
+    the maintainer, linked to their GitHub profiles. Sponsor links carry
+    rel="sponsored", as search engines ask of links that were paid for."""
+    e = _html.escape
+    url = SITE + "/sponsors/"
+    title = "Our sponsors"
+    desc = ("The organizations and people who sponsor HttpArena, the open benchmark of web "
+            "frameworks and servers.")
+    orgs = "".join(
+        '<li class="sp-card"><a href="%s" rel="sponsored noopener">'
+        '<svg class="sp-ico" viewBox="0 0 24 24" aria-hidden="true">%s</svg>'
+        '<span class="sp-name">%s</span><span class="sp-gives">%s</span></a></li>'
+        % (e(o["url"]), _SP_ICONS.get(o.get("icon", ""), ""), e(o["name"]), e(o["gives"]))
+        for o in sp.get("organizations", []))
+    people = "".join(
+        '<li class="sp-card"><a href="https://github.com/%s" rel="sponsored noopener">'
+        '<img class="sp-avatar" src="https://avatars.githubusercontent.com/%s?s=128" '
+        'width="48" height="48" alt="" loading="lazy">'
+        '<span class="sp-name">@%s</span></a></li>'
+        % (e(p["github"]), e(p["github"]), e(p["github"]))
+        for p in sp.get("people", []))
+    graph = [
+        {"@type": "WebPage", "@id": url + "#page", "name": title, "description": desc,
+         "url": url, "inLanguage": "en", "isPartOf": {"@id": SITE + "/#website"},
+         "publisher": {"@id": SITE + "/#org"}},
+        {"@type": "BreadcrumbList", "@id": url + "#crumbs", "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "Sponsors", "item": url}]},
+    ] + _org_nodes()
+    head = ('<!doctype html><html lang="en" data-theme=""><head>'
+            '<meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            + _THEME_INIT
+            + "<title>" + e(title) + " – HttpArena</title>"
+            + '<meta name="description" content="' + e(desc) + '">'
+            + '<link rel="canonical" href="' + url + '">'
+            + '<link rel="icon" href="/favicon.ico" sizes="any">'
+            + '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
+            + '<meta property="og:type" content="website">'
+            + '<meta property="og:site_name" content="HttpArena">'
+            + '<meta property="og:title" content="' + e(title) + '">'
+            + '<meta property="og:description" content="' + e(desc) + '">'
+            + '<meta property="og:url" content="' + url + '">'
+            + _og_meta("")
+            + _jsonld({"@context": "https://schema.org", "@graph": graph})
+            + _CSS_LINK
+            + "</head>")
+    body = ('<div class="docs-layout one-col"><main class="doc-main">'
+            '<article class="doc-wrap sheet-page"><h1 class="doc-title">' + e(title) + "</h1>"
+            '<div class="doc-body sp-page">'
+            "<p>HttpArena is free and open source. These sponsors help keep it running: thank you.</p>"
+            + ("<h2>Organizations</h2>"
+               '<ul class="sp-grid">' + orgs + "</ul>" if orgs else "")
+            + ("<h2>People</h2>"
+               "<p>They sponsor HttpArena's maintainer directly.</p>"
+               '<ul class="sp-grid sp-people">' + people + "</ul>" if people else "")
+            + ('<p class="sp-cta"><a class="sp-btn" href="%s" rel="noopener">%s'
+               "Sponsor HttpArena</a></p>" % (e(sp["sponsor_url"]), _SP_HEART)
+               if sp.get("sponsor_url") else "")
+            + "</div></article></main></div>")
+    return head + _header("sponsors") + body + _THEME_TOGGLE + "</body></html>"
+
+
+def build_sponsors_page():
+    """Write /sponsors/ from site/data/sponsors.json; return how many sponsors it lists."""
+    sp = json.loads(SPONSORS.read_text(encoding="utf-8"))
+    SPONSORS_OUT.mkdir(parents=True, exist_ok=True)
+    (SPONSORS_OUT / "index.html").write_text(_sponsors_page(sp), encoding="utf-8")
+    return len(sp.get("organizations", [])) + len(sp.get("people", []))
+
+
+# ── /tiers/ ──────────────────────────────────────────────────────────────────
+# Every framework entry under its tier (meta.json's type), with a vote on the
+# tier each one belongs in. The page is the list, and reads without JavaScript;
+# /assets/sr/tiers.js fetches the votes from the lambda's api/votes when it
+# opens and sends a visitor's back there, anonymous (site/lambda/TierVotes.cs).
+TIERS_OUT = GEN / "tiers"
+
+# What each tier means, in the words of the framework entry rules
+# (site/content/docs/add-framework/implementation-rules/frameworks/_index.md):
+# change both together.
+_TIER_TEXT = {
+    "flagship": "Proven in production. Real applications are built on it and operated on it "
+                "at scale, and it is actively maintained.",
+    "emerging": "A genuine, working server that is not yet production-proven: young, niche, "
+                "or without real deployments to point to.",
+    "experimental": "Very new work that has not proved itself yet. Ranked alongside "
+                    "frameworks, but hidden by default on the leaderboard.",
+}
+
+
+def _tier_row(fw, lang, tier):
+    """One entry: its name and language, a button per tier (the one it is in
+    marked), and the bar the votes fill. The script enables the buttons."""
+    e = _html.escape
+    buttons = "".join(
+        '<button type="button" class="tv-b tv-%s%s" data-t="%s" aria-pressed="false" disabled>'
+        '<span class="tv-l">%s</span>%s<span class="tv-c"></span></button>'
+        % (t, " now" if t == tier else "", t, TYPE_LABEL[t],
+           '<span class="tv-sr"> (its tier now)</span>' if t == tier else "")
+        for t in MODE_TYPES)
+    meter = "".join('<i class="tv-%s"></i>' % t for t in MODE_TYPES)
+    return ('<li class="tv-row" data-fw="%s" data-tier="%s" data-find="%s">'
+            '<span class="tv-name"><a href="%s">%s</a><span class="tv-lang">%s</span>'
+            '<span class="tv-tag"></span></span>'
+            '<span class="tv-vote" role="group" aria-label="Where %s belongs">%s</span>'
+            '<span class="tv-meter" aria-hidden="true">%s</span></li>'
+            % (e(fw), tier, e((fw + " " + (lang or "")).lower()), _fw_url(fw), e(fw),
+               e(lang or ""), e(fw), buttons, meter))
+
+
+def _tiers_page(entries):
+    """/tiers/: [(fw, lang, tier)] of the three framework tiers, one section each."""
+    e = _html.escape
+    url = SITE + "/tiers/"
+    title = "Framework tiers: vote on where each entry belongs"
+    desc = ("Every web framework on HttpArena is flagship, emerging or experimental, by how "
+            "proven it is in production. See each entry's tier, and vote anonymously on where "
+            "it belongs.")
+    by_tier = {t: [] for t in MODE_TYPES}
+    for fw, lang, tier in entries:
+        by_tier[tier].append((fw, lang))
+    jump = "".join('<a class="tv-%s" href="#%s">%s <b>%d</b></a>'
+                   % (t, t, TYPE_LABEL[t], len(by_tier[t])) for t in MODE_TYPES)
+    sections = "".join(
+        '<section class="tv-sec tv-%s" id="%s" data-tier="%s">'
+        '<h2>%s <span class="tv-n">%d</span></h2><p class="tv-what">%s</p>'
+        '<ul class="tv-list">%s</ul></section>'
+        % (t, t, t, TYPE_LABEL[t], len(by_tier[t]), e(_TIER_TEXT[t]),
+           "".join(_tier_row(fw, lang, t)
+                   for fw, lang in sorted(by_tier[t], key=lambda x: x[0].lower())))
+        for t in MODE_TYPES)
+    graph = [
+        {"@type": "WebPage", "@id": url + "#page", "name": title, "description": desc,
+         "url": url, "inLanguage": "en", "isPartOf": {"@id": SITE + "/#website"},
+         "publisher": {"@id": SITE + "/#org"}},
+        {"@type": "BreadcrumbList", "@id": url + "#crumbs", "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "Tiers", "item": url}]},
+    ] + _org_nodes()
+    head = ('<!doctype html><html lang="en" data-theme=""><head>'
+            '<meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            + _THEME_INIT
+            + "<title>" + e(title) + " – HttpArena</title>"
+            + '<meta name="description" content="' + e(desc) + '">'
+            + '<link rel="canonical" href="' + url + '">'
+            + '<link rel="icon" href="/favicon.ico" sizes="any">'
+            + '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
+            + '<meta property="og:type" content="website">'
+            + '<meta property="og:site_name" content="HttpArena">'
+            + '<meta property="og:title" content="' + e(title) + '">'
+            + '<meta property="og:description" content="' + e(desc) + '">'
+            + '<meta property="og:url" content="' + url + '">'
+            + _og_meta("")
+            + _jsonld({"@context": "https://schema.org", "@graph": graph})
+            + _CSS_LINK
+            + "</head>")
+    body = ('<div class="docs-layout one-col"><main class="doc-main wide">'
+            '<article class="doc-wrap"><h1 class="doc-title">Framework tiers</h1>'
+            '<div class="doc-body tv-page">'
+            '<p class="floor-lead">Every framework entry is in one of three tiers, by how proven '
+            "it is in production. Its maintainers pick the tier, and it can be changed on review. "
+            "Think an entry is in the wrong one? Vote for the tier it belongs in; a vote for "
+            "the tier it is in says that tier is right. Votes are anonymous.</p>"
+            '<nav class="tv-jump" aria-label="Tiers">' + jump + "</nav>"
+            '<div class="tv-tools" hidden>'
+            '<input type="search" id="tvFind" placeholder="Find an entry or a language" '
+            'aria-label="Find an entry or a language" autocomplete="off" spellcheck="false">'
+            '<label class="tv-only"><input type="checkbox" id="tvMoved"> '
+            "Only entries most votes would move</label>"
+            '<p class="tv-total" id="tvTotal" role="status"></p></div>'
+            "<noscript><p class=\"tv-note\">Voting needs JavaScript. Every entry is listed below "
+            "under its tier.</p></noscript>"
+            + sections
+            + "<h2>About the votes</h2>"
+            "<p>No account, and nothing about you is kept. Your browser makes a random key and "
+            "keeps it, so that it has one vote per entry, which it can change or take back; the "
+            "server stores only a one-way hash of that key and the entry's name, so even it "
+            "cannot tell that two votes came from one browser. How many votes come from one "
+            "network is counted in memory for a day at most, so that a single network cannot "
+            "pile votes onto an entry.</p>"
+            "<p>The votes are for the maintainers to read when they review an entry's tier, "
+            "which its <code>meta.json</code> sets; they move nothing by themselves. Pick a "
+            "tier again to take your vote back. What each tier asks of an entry: "
+            '<a href="/docs/add-framework/implementation-rules/frameworks/">framework entry '
+            "rules</a>.</p>"
+            "</div></article></main></div>"
+            '<script src="/assets/sr/tiers.js" defer></script>')
+    return head + _header("tiers") + body + _THEME_TOGGLE + "</body></html>"
+
+
+def build_tiers_page(fw_entries):
+    """Write /tiers/ over the framework entries that have a page; return how many it lists."""
+    entries = [(fw, lang, kind) for fw, lang, kind in fw_entries if kind in MODE_TYPES]
+    TIERS_OUT.mkdir(parents=True, exist_ok=True)
+    (TIERS_OUT / "index.html").write_text(_tiers_page(entries), encoding="utf-8")
+    return len(entries)
 
 
 def build_compare_pages(profiles, results, lang_rows, members_by_lang, compare_langs,
@@ -4176,11 +4698,16 @@ def build_view_pages(profiles, results, meta, families, fw_lang, round_name, upd
         scope, name = _scope_of(p), _view_name(p)
         title = name + " benchmark"
         rows, paced = _profile_rows(p, results, meta)
+        # the unit from every result in the view, as colUnits() on the board takes
+        # it, so a filter never flips it and the first paint matches the script's
+        p99_u = _lat_unit([_lat.to_us(r.get("p99_latency"))
+                           for r in results.get("%s-%d" % (p["id"], p["conns"][0]), [])])
+        p99s = [_lat_cell(_lat.to_us(r.get("p99_latency")), p99_u) for _k, r, _v in rows]
         doc = '<a href="/docs/%s/">Implementation guidelines →</a>' % p["doc"] if p.get("doc") else ""
         table = _static_table(
             ("Score" if paced else "Requests/s", "p99"),
-            [(rank, r["fw"], [("%.1f" % v if paced else "{:,}".format(round(v)), ""),
-                              (_lat_human(r.get("p99_latency")) or "-", "")]) for rank, r, v in rows], fw_lang,
+            [(rank, r["fw"], [("%.1f" % v if paced else "{:,}".format(round(v)), ""), (p99, "")])
+             for (rank, r, v), p99 in zip(rows, p99s)], fw_lang,
             "%s, %d entries at %s connections, best first." % (e(round_name), len(rows), "{:,}".format(p["conns"][0])))
         family = [link(q["id"], _view_name(q) + " benchmark") for q in profiles
                   if _scope_of(q) == scope and q["id"] != p["id"]]
@@ -4450,6 +4977,8 @@ def build_profiles(index, docs_content=None):
                 }
                 if WEIGHT_GROUP.get(pid):
                     prof["group"] = WEIGHT_GROUP[pid]
+                if NEW_TESTS.get(pid):
+                    prof["newTest"] = NEW_TESTS[pid]
                 docid = PROFILE_DOC.get(pid)
                 if docid and docs_content is not None and docid in docs_content:
                     prof["doc"] = docid
@@ -4556,6 +5085,8 @@ def main():
     compare_pages, n_cmp_cards = build_compare_pages(
         profiles, results, {l: s.get(DEFAULT_SCOPE, []) for l, s in lang_scopes.items()},
         members_by_lang, compare_langs, round_name, updated, has_og, fw_lang, lang_scopes)
+    n_sponsors = build_sponsors_page()
+    n_tiers = build_tiers_page(fw_entries)
     n_urls, n_dated = write_sitemap(docs_content, fw_entries, lang_pages,
                                     [l for l, _n in compare_pages],
                                     board_views(profiles).values())
@@ -4575,12 +5106,15 @@ def main():
     llms_bytes, llms_full_bytes = write_llms_txt(docs_tree, docs_content, families,
                                                  fw_lang, current, round_name, profiles,
                                                  fw_entries, compare_pages)
+    n_rules, n_rule_profiles, rules_bytes = write_rulebook()
 
     n_rows = sum(len(v) for v in results.values())
     print(f"wrote {OUT.relative_to(ROOT)} - {len(profiles)} profiles, "
           f"{len(results)} views, {n_rows} rows, {OUT.stat().st_size // 1024} KB")
     print(f"wrote {DOCS_OUT.relative_to(ROOT)}/ - {n_pages} static doc pages")
     print(f"wrote {(OUT.parent / 'search.js').relative_to(ROOT)} - {n_search} indexed pages, {search_bytes // 1024} KB")
+    print(f"wrote {SPONSORS_OUT.relative_to(ROOT)}/ - {n_sponsors} sponsors")
+    print(f"wrote {TIERS_OUT.relative_to(ROOT)}/ - {n_tiers} framework entries by tier")
     print(f"wrote {(GEN / 'sitemap.xml').relative_to(ROOT)} - {n_urls} URLs, "
           f"{n_dated} with lastmod")
     print(f"wrote {BADGE_OUT.relative_to(ROOT)}/ - {n_badges} badges over {len(badge_index)} frameworks")
@@ -4595,6 +5129,8 @@ def main():
     print(f"wrote {(GEN / 'llms.txt').relative_to(ROOT)} - {llms_bytes // 1024} KB, "
           f"llms-full.txt {llms_full_bytes // 1024} KB")
     print(f"wrote {VIEW_OUT.relative_to(ROOT)}/ - {n_views} board views")
+    print(f"wrote {(GEN / 'rules.json').relative_to(ROOT)} - {n_rules} rules, "
+          f"{n_rule_profiles} profiles, {rules_bytes // 1024} KB")
     print(f"wrote {n_cards + n_fw_cards + n_cmp_cards + (n_views if n_cards else 0)} og:image cards"
           if n_cards else "no og:image cards (Pillow missing)")
 

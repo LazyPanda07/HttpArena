@@ -1,11 +1,15 @@
-use std::path::Path;
+use std::{io, path::Path};
 
-use ntex::http::{self, HttpService, HttpServiceConfig};
+use atoi::FromRadix10SignedChecked;
+use ntex::http::{self, HttpMessage, HttpService, HttpServiceConfig};
 use ntex::server::LoadBalancing;
 use ntex::time::Seconds;
+use ntex::tls::server::{TlsServerAcceptor, TlsServerConfig};
+use ntex::tls::{ALPN_HTTP1, Rustls, x509::Identity};
 use ntex::util::Bytes;
 use ntex::web::{self, App, HttpResponse, middleware};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 mod db;
 mod fortunes;
@@ -13,7 +17,6 @@ mod parse;
 mod spec;
 
 const MAX_BODY: usize = 64 * 1024 * 1024;
-type QueryParams = web::types::Query<Vec<(String, String)>>;
 
 #[derive(Deserialize)]
 struct Rating {
@@ -67,29 +70,43 @@ fn load_dataset() -> Vec<DatasetItem> {
     }
 }
 
-/// Sum of every query parameter whose value parses as an integer; a
-/// non-numeric one is skipped rather than failing the request.
-fn sum_query(query: &[(String, String)]) -> i64 {
-    query
-        .iter()
-        .filter_map(|(_, value)| value.trim().parse::<i64>().ok())
-        .sum()
-}
-
 async fn delay(path: web::types::Path<u64>) -> HttpResponse {
     let ms = path.into_inner();
     if ms > 0 {
-        ntex::time::sleep(std::time::Duration::from_millis(ms)).await;
+        // The precise timer wheel fires within 1 ms of the deadline, the
+        // default wheel works in 16 ms steps.
+        ntex::time::sleep_precise(std::time::Duration::from_millis(ms)).await;
     }
     HttpResponse::Ok()
         .content_type("text/plain")
         .body(ms.to_string())
 }
 
-async fn baseline11(query: QueryParams, body: Bytes) -> HttpResponse {
-    let mut total = sum_query(&query);
-    if let Ok(text) = std::str::from_utf8(&body)
-        && let Ok(n) = text.trim().parse::<i64>()
+#[derive(Deserialize)]
+struct BaselineQuery {
+    a: Option<i64>,
+    b: Option<i64>,
+}
+
+impl BaselineQuery {
+    fn sum(&self) -> i64 {
+        self.a.unwrap_or(0) + self.b.unwrap_or(0)
+    }
+}
+
+async fn baseline11_get(query: web::types::Query<BaselineQuery>) -> HttpResponse {
+    HttpResponse::Ok()
+        .content_type("text/plain")
+        .body(query.sum().to_string())
+}
+
+async fn baseline11_post(query: web::types::Query<BaselineQuery>, body: Bytes) -> HttpResponse {
+    let mut total = query.sum();
+    let text = body.trim_ascii();
+    // The body counts only if all of it is an integer. An empty body or a lone
+    // sign parses as 0, which is the same as ignoring it.
+    if let (Some(n), used) = i64::from_radix_10_signed_checked(text)
+        && used == text.len()
     {
         total += n;
     }
@@ -120,19 +137,77 @@ fn build_json(dataset: &[DatasetItem], count: usize, m: i64) -> OutList<'_> {
     OutList { items, count: n }
 }
 
+#[derive(Deserialize)]
+struct JsonQuery {
+    m: Option<i64>,
+}
+
 async fn json_items(
-    query: QueryParams,
+    query: web::types::Query<JsonQuery>,
     path: web::types::Path<usize>,
     dataset: &[DatasetItem],
 ) -> HttpResponse {
-    let m = query
-        .iter()
-        .find_map(|(key, value)| (key == "m").then_some(value))
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(1);
     HttpResponse::Ok()
         .header("Vary", "Accept-Encoding")
-        .json(&build_json(dataset, path.into_inner(), m))
+        .json(&build_json(
+            dataset,
+            path.into_inner(),
+            query.m.unwrap_or(1),
+        ))
+}
+
+#[derive(Deserialize)]
+struct JsonPostQuery {
+    k: usize,
+}
+
+fn reorder_arrays(value: &mut Value, k: usize) {
+    match value {
+        Value::Array(items) => {
+            let len = items.len();
+            if len > 1 {
+                // Reversing both parts gives the same order as reversing
+                // the whole array and then rotating it right by k.
+                let (left, right) = items.split_at_mut(k % len);
+                left.reverse();
+                right.reverse();
+            }
+            for item in items {
+                reorder_arrays(item, k);
+            }
+        }
+        Value::Object(fields) => {
+            for field in fields.values_mut() {
+                reorder_arrays(field, k);
+            }
+        }
+        // serde_json reads the integer -0 as -0.0. Whole numbers in this
+        // profile must round-trip as integers.
+        Value::Number(n) if n.is_f64() && n.as_f64() == Some(0.0) => *n = 0.into(),
+        _ => {}
+    }
+}
+
+async fn json_round_trip(
+    req: web::HttpRequest,
+    query: web::types::Query<JsonPostQuery>,
+    body: Bytes,
+) -> HttpResponse {
+    if !req.content_type().eq_ignore_ascii_case("application/json") {
+        return HttpResponse::UnsupportedMediaType().build();
+    }
+    // Keep the Json extractor's 32 KiB default for /parse.
+    if body.len() > 1024 * 1024 {
+        return HttpResponse::PayloadTooLarge().build();
+    }
+    let Ok(mut doc) = serde_json::from_slice::<Value>(&body) else {
+        return HttpResponse::BadRequest().build();
+    };
+    if query.k > 999_999_999 || !(doc.is_object() || doc.is_array()) {
+        return HttpResponse::BadRequest().build();
+    }
+    reorder_arrays(&mut doc, query.k);
+    HttpResponse::Ok().json(&doc)
 }
 
 // Echo: ntex has already collected the body (chunked or not) into Bytes, so
@@ -145,12 +220,6 @@ async fn echo_body(body: Bytes) -> HttpResponse {
 
 async fn pipeline() -> HttpResponse {
     HttpResponse::Ok().content_type("text/plain").body("ok")
-}
-
-async fn baseline2(query: QueryParams) -> HttpResponse {
-    HttpResponse::Ok()
-        .content_type("text/plain")
-        .body(sum_query(&query).to_string())
 }
 
 fn routes(
@@ -172,11 +241,11 @@ fn routes(
     }
     cfg.service(
         web::resource("/baseline11")
-            .route(web::get().to(baseline11))
-            .route(web::post().to(baseline11)),
+            .route(web::get().to(baseline11_get))
+            .route(web::post().to(baseline11_post)),
     )
-    .service(web::resource("/baseline2").route(web::get().to(baseline2)))
     .service(web::resource("/pipeline").route(web::get().to(pipeline)))
+    .service(web::resource("/json").route(web::post().to(json_round_trip)))
     .service(web::resource("/async-db").route(web::get().to(db::async_db)))
     .service(web::resource("/fortunes").route(web::get().to(fortunes::fortunes)))
     .service(
@@ -204,46 +273,29 @@ fn server_cfg() -> ntex::SharedCfg {
         .add(
             HttpServiceConfig::new()
                 .set_client_timeout(Seconds(10))
-                .set_keepalive(Seconds(10)),
+                .set_keepalive(Seconds(35)),
         )
         .add(ntex::tls::TlsConfig::new().set_handshake_timeout(Seconds(10)))
         .into()
 }
 
-fn load_tls_config(
-    cert: impl std::io::Read,
-    key: impl std::io::Read,
-    alpn: &[&[u8]],
-) -> std::io::Result<rustls::ServerConfig> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let certs =
-        rustls_pemfile::certs(&mut std::io::BufReader::new(cert)).collect::<Result<_, _>>()?;
-    let private = rustls_pemfile::private_key(&mut std::io::BufReader::new(key))?
-        .expect("no private key in server.key");
-    let mut tls = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(certs, private)
-        .expect("bad certificate/key pair");
-    // Load clients never resume sessions, so skip issuing TLS 1.3 tickets.
-    tls.send_tls13_tickets = 0;
-    tls.alpn_protocols = alpn.iter().map(|p| p.to_vec()).collect();
-    Ok(tls)
+fn tls_acceptor(cert: &[u8], key: &[u8], alpn: &[&str]) -> io::Result<TlsServerAcceptor<Rustls>> {
+    let identity = Identity::from_pem(cert, key).map_err(io::Error::other)?;
+    TlsServerAcceptor::new(&TlsServerConfig::new(identity).alpn(alpn), Rustls)
 }
-
-const ALPN_H1: &[&[u8]] = &[b"http/1.1"];
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-#[ntex::main(timer_resolution = 1)]
+#[ntex::main]
 async fn main() -> std::io::Result<()> {
     // Leaked once at startup so handlers borrow the items instead of cloning
     // every string into each response.
     let dataset: &'static [DatasetItem] = Box::leak(load_dataset().into_boxed_slice());
     let static_dir: &'static Path = Path::new("/data/static");
 
-    // ntex starts one worker per CPU the process may use and pins each worker
-    // to one CPU, so the count is taken here, before any worker starts.
+    // ntex starts one worker per CPU the process may use; the count is taken
+    // here, before any worker starts, so it does not depend on worker affinity.
     db::set_workers(std::thread::available_parallelism().map_or(1, |n| n.get()));
 
     let app = async move |_: &(), compress: bool| {
@@ -270,13 +322,9 @@ async fn main() -> std::io::Result<()> {
     let key = Path::new("/certs/server.key");
     if cert.exists() && key.exists() {
         // json-tls and static-tls on 8081 are exclusively HTTP/1.1.
-        let tls = load_tls_config(
-            std::fs::File::open(cert)?,
-            std::fs::File::open(key)?,
-            ALPN_H1,
-        )?;
+        let tls = tls_acceptor(&std::fs::read(cert)?, &std::fs::read(key)?, &[ALPN_HTTP1])?;
         server = server.bind("tls-h1", "0.0.0.0:8081", server_cfg(), async move |st| {
-            http::rustls(tls.clone(), &[], HttpService::new(app(st, false).await))
+            http::over_tls(tls.clone(), HttpService::new(app(st, false).await))
         })?;
     }
 
@@ -294,23 +342,45 @@ mod tests {
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/static"))
     }
 
+    /// STATEMENT: `GET /baseline11` sums the `a` and `b` query parameters and
+    /// ignores a body, `POST /baseline11` also adds the body when all of it,
+    /// after trimming, is an integer.
+    ///
+    /// HOW:
+    /// - GET `?a=13&b=42` with body `20` and confirm `55`; GET with no query
+    ///   and confirm `0`.
+    /// - POST `?a=13&b=42` with body `20` and confirm `75`; POST
+    ///   percent-encoded `a` and `b` plus another numeric parameter `c=7` with
+    ///   body ` 20 ` and confirm `75`; POST the non-numeric body `x` and the
+    ///   body `20x` with trailing non-digits and confirm `55` for both; POST
+    ///   with no query or body and confirm `0`.
+    /// - Every response is `200 OK`.
     #[ntex::test]
     async fn baseline_query_and_body() {
         let app =
             test::init_service(App::new().configure(|cfg| routes(cfg, &[], static_dir(), true)))
                 .await;
 
-        for (uri, body, expected) in [
-            ("/baseline11?a=13&b=42", "20", "75"),
-            ("/baseline11?a=%31%33&b=%2B42&a=-1&ignored=no", " 20 ", "74"),
-            ("/baseline11", "", "0"),
+        for (request, uri, body, expected) in [
+            (TestRequest::get(), "/baseline11?a=13&b=42", "20", "55"),
+            (TestRequest::get(), "/baseline11", "", "0"),
+            (TestRequest::post(), "/baseline11?a=13&b=42", "20", "75"),
+            (
+                TestRequest::post(),
+                "/baseline11?a=%31%33&b=%2B42&c=7",
+                " 20 ",
+                "75",
+            ),
+            (TestRequest::post(), "/baseline11?a=13&b=42", "x", "55"),
+            (TestRequest::post(), "/baseline11?a=13&b=42", "20x", "55"),
+            (TestRequest::post(), "/baseline11", "", "0"),
         ] {
             let response = app
-                .call(TestRequest::post().uri(uri).payload(body).to_request())
+                .call(request.uri(uri).payload(body).to_request())
                 .await
                 .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(test::read_body(response).await, expected);
+            assert_eq!(response.status(), StatusCode::OK, "{uri} {body:?}");
+            assert_eq!(test::read_body(response).await, expected, "{uri} {body:?}");
         }
     }
 
@@ -347,24 +417,28 @@ mod tests {
     /// - Start a TLS server with `server_cfg()` and open a plain TCP connection.
     /// - Wait 6 s (past ntex's 5 s default deadline), then handshake with
     ///   rustls and send `GET /baseline11?a=1&b=2`.
-    /// - Confirm `200 OK` with body `3`.
+    /// - Confirm the server returns `200 OK` with body `3`.
     #[ntex::test]
     async fn tls_handshake_after_six_idle_seconds() {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
-        let tls = load_tls_config(
+        let tls = tls_acceptor(
             cert.pem().as_bytes(),
             signing_key.serialize_pem().as_bytes(),
-            ALPN_H1,
+            &[ALPN_HTTP1],
         )
         .unwrap();
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert.der().clone()).unwrap();
-        let client_tls = rustls::ClientConfig::builder()
+        #[allow(deprecated)]
+        let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        let client_tls = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth();
         let server = test::server_with(
-            test::config().rustls(tls).server_cfg(server_cfg()),
+            test::config().tls(tls).server_cfg(server_cfg()),
             async |_| App::new().configure(|cfg| routes(cfg, &[], static_dir(), false)),
         );
 
@@ -406,6 +480,87 @@ mod tests {
         )
     }
 
+    /// STATEMENT: `POST /json` reverses every array and rotates it right by `k`
+    /// modulo its length, preserving the types and values of its elements.
+    ///
+    /// HOW:
+    /// - POST a root array with `k=5`, including an empty array and a four-item
+    ///   array inside a singleton array in an object.
+    /// - Check both permutations, integer `-0`, a large integer and a fraction.
+    #[ntex::test]
+    async fn json_post_nested_arrays() {
+        let app = test::init_service(
+            App::new()
+                .with_config(app_config())
+                .configure(|cfg| routes(cfg, &[], static_dir(), true)),
+        )
+        .await;
+        let request = TestRequest::post()
+            .uri("/json?k=5")
+            .header(header::CONTENT_TYPE, "application/json")
+            .payload(r#"[{"a":[[-0,0.30000000000000004,9007199254740991,"x"]],"b":[]},true,null]"#);
+        let response = app.call(request.to_request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/json"
+        );
+        let doc: Value = serde_json::from_slice(&test::read_body(response).await).unwrap();
+        assert_eq!(
+            doc,
+            serde_json::json!([
+                true, {"a": [[0, "x", 9_007_199_254_740_991_i64, 0.30000000000000004]], "b": []}, null
+            ])
+        );
+    }
+
+    /// STATEMENT: `POST /json` accepts a 1 MiB document without raising the
+    /// `Json` extractor limit on `/parse`, and rejects malformed JSON.
+    ///
+    /// HOW:
+    /// - POST the same 1 MiB array to both endpoints and check `200` and `413`.
+    /// - Add one byte of whitespace and check `413` on `/json`; check `400`
+    ///   for a truncated object.
+    #[ntex::test]
+    async fn json_post_body_limits() {
+        let app = test::init_service(
+            App::new()
+                .with_config(app_config())
+                .configure(|cfg| routes(cfg, &[], static_dir(), true)),
+        )
+        .await;
+        let body = Bytes::from(format!(r#"["{}"] "#, "x".repeat(1024 * 1024 - 4)));
+        let limit = body.slice(..1024 * 1024);
+        for (uri, payload, status) in [
+            ("/json?k=0", limit.clone(), StatusCode::OK),
+            ("/parse", limit, StatusCode::PAYLOAD_TOO_LARGE),
+            ("/json?k=0", body, StatusCode::PAYLOAD_TOO_LARGE),
+            (
+                "/json?k=1",
+                Bytes::from_static(b"{"),
+                StatusCode::BAD_REQUEST,
+            ),
+        ] {
+            let request = TestRequest::post()
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .payload(payload);
+            let response = app.call(request.to_request()).await.unwrap();
+            assert_eq!(response.status(), status, "{uri}");
+        }
+    }
+
+    /// STATEMENT: `/json/{count}` returns the first `count` items with
+    /// `total = price * quantity * m`, a missing `m` counts as 1, and the body is gzipped only
+    /// when gzip is accepted.
+    ///
+    /// HOW:
+    /// - Start a test server with the routes built as on 8080 (compression on) and a
+    ///   50-item dataset.
+    /// - Request counts 25, 40, 50 and 60 with `m` 4, 8, 6 and 1, and count 5 with no `m`,
+    ///   each with an `Accept-Encoding` that accepts or refuses gzip.
+    /// - Confirm `Content-Encoding: gzip` only where gzip is accepted, decode the body, and
+    ///   check `count` (capped at 50) and every item, including `total`.
     #[ntex::test]
     async fn json_serialization_and_compression() {
         let dataset = test_dataset();
@@ -418,14 +573,15 @@ mod tests {
             },
         );
 
-        for (count, multiplier, accept, compressed) in [
-            (25, 4, "gzip, br", true),
-            (40, 8, "identity", false),
-            (50, 6, "gzip;q=0", false),
-            (60, 1, "gzip", true),
+        for (count, query, multiplier, accept, compressed) in [
+            (25, "?m=4", 4, "gzip, br", true),
+            (40, "?m=8", 8, "identity", false),
+            (50, "?m=6", 6, "gzip;q=0", false),
+            (60, "?m=1", 1, "gzip", true),
+            (5, "", 1, "identity", false),
         ] {
             let response = server
-                .get(format!("/json/{count}?m={multiplier}"))
+                .get(format!("/json/{count}{query}"))
                 .header("Accept-Encoding", accept)
                 .no_decompress()
                 .send()
@@ -472,7 +628,7 @@ mod tests {
     /// STATEMENT: The TLS app serves echo, delay and uncompressed JSON over HTTP/1.1.
     ///
     /// HOW:
-    /// - Start a rustls test server with the routes built as on 8081 (no compression).
+    /// - Start a TLS test server with the routes built as on 8081 (no compression).
     /// - Echo 10 KiB and 20 MiB bodies with `Accept-Encoding: gzip`; confirm HTTP/1.1,
     ///   no `Content-Encoding` and the same body.
     /// - Request `/json/50` (above the 1 KiB compression floor) with
@@ -482,24 +638,21 @@ mod tests {
     async fn native_tls_echo_and_delay() {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
-        let tls = load_tls_config(
+        let tls = tls_acceptor(
             cert.pem().as_bytes(),
             signing_key.serialize_pem().as_bytes(),
-            ALPN_H1,
+            &[ALPN_HTTP1],
         )
         .unwrap();
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add(cert.der().clone()).unwrap();
-        let mut client_tls = rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        client_tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        let client_tls = ntex::tls::client::TlsClientConfig::new()
+            .roots([ntex::tls::x509::Certificate::from_der(cert.der().to_vec()).unwrap()]);
         let client = ntex::client::Client::builder()
-            .rustls(client_tls)
+            .tls(client_tls, ntex::tls::client::Rustls)
+            .unwrap()
             .build(ntex::SharedCfg::default());
         let server = test::server_with(
             test::config()
-                .rustls(tls)
+                .tls(tls)
                 .server_cfg(ntex::SharedCfg::default()),
             async |_| {
                 App::new()
@@ -540,30 +693,27 @@ mod tests {
         server.stop().await;
     }
 
-    /// STATEMENT: `/pipeline` and `/baseline2` answer with plain-text bodies.
+    /// STATEMENT: `/pipeline` answers with a plain-text `ok`.
     ///
     /// HOW:
-    /// - Call `/pipeline` and `/baseline2?a=13&b=42&a=x` on the test service.
-    /// - Confirm both are `200 OK` `text/plain` with bodies `ok` and `55`,
-    ///   ignoring the non-numeric parameter.
+    /// - Call `/pipeline` on the test service.
+    /// - Confirm `200 OK`, `text/plain` and the body `ok`.
     #[ntex::test]
-    async fn pipeline_and_baseline2() {
+    async fn pipeline_returns_ok() {
         let app =
             test::init_service(App::new().configure(|cfg| routes(cfg, &[], static_dir(), true)))
                 .await;
 
-        for (uri, expected) in [("/pipeline", "ok"), ("/baseline2?a=13&b=42&a=x", "55")] {
-            let response = app
-                .call(TestRequest::get().uri(uri).to_request())
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(
-                response.headers().get(header::CONTENT_TYPE).unwrap(),
-                "text/plain"
-            );
-            assert_eq!(test::read_body(response).await, expected);
-        }
+        let response = app
+            .call(TestRequest::get().uri("/pipeline").to_request())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/plain"
+        );
+        assert_eq!(test::read_body(response).await, "ok");
     }
 
     /// STATEMENT: `/static/{name}` serves the best precompressed sibling with

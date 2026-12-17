@@ -14,6 +14,7 @@
   "repo": "https://github.com/Kaliumhexacyanoferrat/GenHTTP",
   "website": "https://genhttp.org/documentation/server/engines/kestrel/",
   "enabled": true,
+  "spec": ["h1", "h2", "h3", "ws"],
   "tests": [
     "baseline",
     "async",
@@ -21,8 +22,9 @@
     "latency-10k",
     "baseline-h2",
     "baseline-h3",
-    "pipelined",
     "limited-conn",
+    "uneven-con",
+    "json",
     "json-comp",
     "json-tls",
     "8gbit",

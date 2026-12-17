@@ -3,13 +3,12 @@
 # that affects measurement stability lives here.
 #
 # Usage:
-#   system_tune      # apply all settings
-#   system_restore   # revert per-run state (loopback MTU) on EXIT trap
+#   system_tune           # apply all settings
+#   system_tune_governor  # only the CPU governor  } the parts of system_tune a
+#   system_tune_sockets   # only the socket limits } host keeps until it reboots
+#   system_restore        # revert per-run state (loopback MTU) on EXIT trap
 
-# Apply system tuning. Safe to call multiple times.
-system_tune() {
-    info "tuning host for benchmark runs"
-
+system_tune_governor() {
     # CPU governor → performance. Intentionally NOT reverted afterwards (see
     # system_restore): this is a dedicated bench host, and the old
     # revert-to-powersave was drifting the box off performance between runs.
@@ -26,7 +25,12 @@ system_tune() {
             sudo sh -c "echo performance > $g" 2>/dev/null || true
         done
     fi
+}
 
+# Like the governor, these are never reverted, so they last only until the host
+# reboots: a script that needs them calls this itself rather than counting on a
+# benchmark having run since boot (resilience.sh does).
+system_tune_sockets() {
     info "setting kernel socket limits"
     sudo sysctl -w net.core.somaxconn=65535          >/dev/null 2>&1 || warn "somaxconn"
     sudo sysctl -w net.ipv4.tcp_max_syn_backlog=65535 >/dev/null 2>&1 || true
@@ -59,6 +63,13 @@ system_tune() {
     # 5432 for the Redis and Postgres sidecars.
     sudo sysctl -w net.ipv4.ip_local_reserved_ports='5432,6379,8080,8081,8082,8443,9090' \
         >/dev/null 2>&1 || warn "ip_local_reserved_ports"
+}
+
+# Apply system tuning. Safe to call multiple times.
+system_tune() {
+    info "tuning host for benchmark runs"
+    system_tune_governor
+    system_tune_sockets
 
     info "setting UDP buffer sizes for QUIC"
     sudo sysctl -w net.core.rmem_max=7500000 >/dev/null 2>&1 || true
@@ -98,30 +109,30 @@ _raise_sysctl() {
     sudo sysctl -w "$key=$want" >/dev/null 2>&1 || warn "could not raise $key ($have < $want)"
 }
 
-# The limits millions of held connections run into, raised only when the run
-# includes a held-connection profile (connections-5m, connections-1m-tls,
-# connections-1m). Each one is a ceiling rather than a setting, so a host
-# left with them raised measures every other profile exactly as before; like
-# the governor, they are not put back.
+# The limits a million held connections run into, raised only when the run
+# includes the held-connection profile (connections-1m). Each one is a
+# ceiling rather than a setting, so a host left with them raised measures
+# every other profile exactly as before; like the governor, they are not put
+# back.
 #
 #   fs.nr_open                  the most fds a process may be given, and the
-#                               ceiling on RLIMIT_NOFILE. Five million sockets
-#                               in one server, and five million more in one
-#                               gcannon, need 8M (CONN5M_NOFILE) to be allowed
-#   vm.max_map_count            zrk (connections-1m) maps a stack plus a
-#                               guard per coroutine: ~4 maps a connection,
-#                               ~125K for one process's 31,250, against a
-#                               65,530 default
+#                               ceiling on RLIMIT_NOFILE. A million sockets
+#                               in one server, and a million more in one
+#                               gcannon, need 2M (CONN1M_NOFILE) to be allowed
+#   vm.max_map_count            a server that maps a stack plus a guard per
+#                               coroutine or green thread keeps ~4 maps a
+#                               connection: millions at a million connections,
+#                               against a 65,530 default
 #   net.netfilter.nf_conntrack_max
 #                               docker's rules switch conntrack on for the
 #                               host, loopback included, and a full table drops
-#                               SYNs. Five million live entries plus the last
-#                               run's five million in TIME_WAIT (120s) need
-#                               room for both
+#                               SYNs. A million live entries plus the last
+#                               run's million in TIME_WAIT (120s) need room
+#                               for both
 #   nf_conntrack hashsize       so those entries are not chained deep in a
 #                               table sized for a quarter of a million
 system_tune_held_connections() {
-    info "raising host limits for the held-connection profiles"
+    info "raising host limits for the held-connection profile"
     _raise_sysctl fs.nr_open 16777216
     _raise_sysctl vm.max_map_count 4194304
     if [ -e /proc/sys/net/netfilter/nf_conntrack_max ]; then
@@ -135,14 +146,12 @@ system_tune_held_connections() {
 
 # ── Held connections: wait out the last fleet ───────────────────────────────
 #
-# A held-connection run ends with millions of sockets to close, and a process
-# exiting does not close them by itself: gcannon before 0.8.3 leaves its whole
-# fleet to one kernel worker after it exits, and a server stopped while still
-# holding its side hands that to the kernel the same way. On the bench host a
-# 60 s cool-down was shorter than that: runs 2 and 3 of connections-5m
-# connected in 178 s and 300 s against run 1's 63 s, with 28-31 GiB less memory
-# available, and measured p50 6.0 / 7.5 ms against 0.35 ms. So the harness
-# waits for the socket count to come back down rather than for a fixed time.
+# A held-connection run ends with a million connections to close, and a process
+# exiting does not close them by itself: a server stopped while still holding
+# its side leaves it to one kernel worker. On the bench host a 60 s cool-down
+# was shorter than that, and the runs after it connected slower, with less
+# memory available, and measured a higher p50. So the harness waits for the
+# socket count to come back down rather than for a fixed time.
 
 # TCP sockets the kernel holds in any state but TIME_WAIT (kept apart, capped by
 # tcp_max_tw_buckets): "alloc" in /proc/net/sockstat. A socket counts until it

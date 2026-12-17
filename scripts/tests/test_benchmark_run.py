@@ -47,6 +47,7 @@ STATS_AVG_CPU=1%
 STATS_PEAK_MEM=1MiB
 STATS_BREAKDOWN=""
 declare -A PROFILES=([baseline-h2]=ignored)
+declare -A PROFILE_DURATION=() PROFILE_WARMUP=()
 declare -A BEST_M
 '''
         return subprocess.run(
@@ -81,10 +82,6 @@ declare -A BEST_M
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("STARTED", result.stdout)
         self.assertNotIn("SAVED", result.stdout)
-
-
-class LiteBenchmarkRunTests(BenchmarkRunTests):
-    driver = ROOT / "scripts/benchmark-lite.sh"
 
 
 if __name__ == "__main__":

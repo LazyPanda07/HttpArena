@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Scoring for the fixed-rate profiles: `latency-1m`, `latency-10k`, `8gbit`, and
-the held-connection profiles `connections-1m`, `connections-1m-tls` and
-`connections-5m` (CON-1M, CON-1M-TLS, CON-5M).
+the held-connection profile `connections-1m` (CON-1M).
 
 Every other profile here ranks on one number, requests per second. This one
 cannot: the rate is pinned, so every entry that finishes serves the same load
@@ -43,14 +42,16 @@ For the same reason nothing is rescaled to make the leader exactly 100: the top
 entry scores in the low-to-mid 90s because no single entry is simultaneously
 best on cost and on both tails, and that gap is information.
 
-The held-connection profiles score what holding the fleet costs instead:
+The held-connection profiles score what holding the fleet costs instead, at the
+last step of the ramp the server held (RAMPED):
 
-    rateFactor = min(1, achieved_rps / FULL_RATE[profile])
+    reach      = min(1, held / ceiling)
+    rateFactor = min(1, achieved_rps / (FULL_RATE[profile] * reach))
     quality    = 0.25*cpuScore + 0.25*memScore + 0.25*p50Score + 0.25*p99Score
-    score      = 100 * rateFactor * quality
+    score      = 100 * reach * rateFactor * quality
 
     cpuScore   = bestCpu / cpu                       (linear, CPU per request)
-    memScore   = bestMem / mem                       (linear, the server's peak memory)
+    memScore   = bestMem / mem                       (linear, memory per connection held)
     p50Score   = 1 - log10(p50 / bestP50) / 3        (clamped to 0..1)
     p99Score   = 1 - log10(p99 / bestP99) / 3        (clamped to 0..1)
 
@@ -60,8 +61,8 @@ connection keeps, the CPU a request carries while the rest of the fleet sits
 in the poll set, and how long a request takes when it finally comes - typically
 (p50) and in the tail (p99). Memory and CPU spread over a few times, so they
 are plain ratios; both latencies get the three-decade scale the p99 has above.
-The rate factor still applies: a connection that never opened sends nothing, so
-a fleet only partly held shows up as a shortfall in the rate.
+A fleet only partly held is charged through reach, the share of the ceiling it
+held, and its rate against what that step offered.
 
 Two modes:
 
@@ -87,14 +88,7 @@ FULL_RATE = {
     # Keep in step with LAT_FULL in site/leaderboard/index.html - check_badge_parity.js
     # compares the two and fails the deploy when they disagree.
     "8gbit":     47_500.0,
-    # Five million held connections at 1.25M req/s, measured on the window
-    # after the fleet is connected: 95% of the target, like the others. A
-    # connection that never opened sends nothing, so a fleet only partly held
-    # lands here as a rate shortfall.
-    "connections-5m":     1_187_500.0,
-    # A million held connections at 250K req/s, over TLS or on zrk, scored the
-    # same way.
-    "connections-1m-tls": 237_500.0,
+    # A million held connections at 250K req/s: 95% of it, like the others.
     "connections-1m": 237_500.0,
 }
 DEFAULT_PROFILE = "latency-1m"
@@ -105,9 +99,21 @@ MEAN_DECADES = 1.0   # mean: ten times the best is zero
 # The held-connection profiles: four equal terms. Keep in step with LAT_HELD
 # and latBuild() in site/leaderboard/index.html - check_badge_parity.js runs the
 # board's scoring against this one and fails the deploy when ranks disagree.
-HELD = frozenset({"connections-1m", "connections-1m-tls", "connections-5m"})
+HELD = frozenset({"connections-1m"})
 H_CPU, H_MEM, H_P50, H_P99 = 0.25, 0.25, 0.25, 0.25
 HELD_DECADES = 3.0   # p50 and p99: a third of the term per decade above the best
+
+# Their step ramps (tools/gcannon.sh): the fleet grows to the ceiling until
+# a step's connections fail, and the row is the last step that passed. The score is
+# the held-connection one taken at that step, times the share of the ceiling it held:
+#   - memory per connection held, not the peak, so a run that stopped early is not
+#     the cheapest by holding less;
+#   - the rate factor against what that step offered (its connections at one request
+#     every four seconds), not the ceiling's rate, which the share already charges;
+#   - the bests from the rows that held the whole ceiling, when any did: a row that
+#     stopped at 300K, with its lighter load, would otherwise set the field's p99.
+# Keep in step with LAT_RAMP and latBuild() in site/leaderboard/index.html.
+RAMPED = {"connections-1m": 1_000_000}
 
 
 def to_us(value) -> float | None:
@@ -171,19 +177,31 @@ def score_rows(rows: list[dict], profile: str = DEFAULT_PROFILE) -> list[dict]:
         vals = [r[key] for r in rows if r.get(key)]
         return min(vals) if vals else None
 
-    if profile in HELD:
-        b_cpu, b_mem = best_of("cpu"), best_of("mem")
-        b_p50, b_p99 = best_of("p50"), best_of("p99")
+    if profile in RAMPED:
+        ceiling = RAMPED[profile]
         for r in rows:
-            rf = rate_factor(r.get("rps") or 0, FULL_RATE[profile])
+            reached = r.get("reached") or 0
+            r["reach"] = _clamp(reached / ceiling) if reached > 0 else 0.0
+            r["memPerConn"] = (r["mem"] / reached) if (r.get("mem") and reached > 0) else None
+        whole = [r for r in rows if r["reach"] >= 0.999] or rows
+
+        def best_whole(key):
+            vals = [r[key] for r in whole if r.get(key)]
+            return min(vals) if vals else None
+
+        b_cpu, b_mpc = best_whole("cpu"), best_whole("memPerConn")
+        b_p50, b_p99 = best_whole("p50"), best_whole("p99")
+        for r in rows:
+            reach = r["reach"]
+            rf = rate_factor(r.get("rps") or 0, FULL_RATE[profile] * reach) if reach > 0 else 0.0
             cpu_s = linear_score(r.get("cpu"), b_cpu)
-            mem_s = linear_score(r.get("mem"), b_mem)
+            mem_s = linear_score(r.get("memPerConn"), b_mpc)
             p50_s = decade_score(r.get("p50"), b_p50, HELD_DECADES)
             p99_s = decade_score(r.get("p99"), b_p99, HELD_DECADES)
             r["rateFactor"] = rf
             r["cpuScore"], r["memScore"] = cpu_s, mem_s
             r["p50Score"], r["p99Score"] = p50_s, p99_s
-            r["score"] = 100.0 * rf * (H_CPU * cpu_s + H_MEM * mem_s + H_P50 * p50_s + H_P99 * p99_s)
+            r["score"] = 100.0 * reach * rf * (H_CPU * cpu_s + H_MEM * mem_s + H_P50 * p50_s + H_P99 * p99_s)
         return rows
 
     b_cpu, b_p99, b_mean = best_of("cpu"), best_of("p99"), best_of("mean")
@@ -196,6 +214,19 @@ def score_rows(rows: list[dict], profile: str = DEFAULT_PROFILE) -> list[dict]:
         r["cpuScore"], r["p99Score"], r["meanScore"] = cpu_s, p99_s, mean_s
         r["score"] = 100.0 * rf * (W_CPU * cpu_s + W_P99 * p99_s + W_MEAN * mean_s)
     return rows
+
+
+def reached_of(row: dict) -> float:
+    """How many connections a published row held: a step ramp's connections_reached,
+    else what a fixed fleet had open through its window (rows saved before the ramp)."""
+    for key in ("connections_reached", "connections_open"):
+        v = row.get(key)
+        if v is not None:
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return 0.0
+    return 0.0
 
 
 def _kv(path: Path) -> dict:
@@ -235,6 +266,8 @@ def pick(dirpath: str, profile: str = DEFAULT_PROFILE) -> int | None:
             # the run's peak memory (benchmark.sh writes stats_mem per run).
             "p50": to_us(kv.get("p50_lat")),
             "mem": to_mib(meta.get("stats_mem")),
+            # The step ramps: how far the run got, which the score multiplies by.
+            "reached": float(kv.get("connections_reached") or 0),
         })
     if not rows:
         return None
@@ -250,8 +283,7 @@ def table(results_dir: Path, profile: str = DEFAULT_PROFILE) -> None:
         except Exception:
             continue
         for key, r in (d.get("results") or {}).items():
-            # The exact profile: "connections-1m-" also starts every
-            # "connections-1m-tls-..." key.
+            # The exact profile, not every key that starts with its id.
             if not (key.startswith(profile + "-") and key[len(profile) + 1:].isdigit()):
                 continue
             rows.append({
@@ -262,6 +294,7 @@ def table(results_dir: Path, profile: str = DEFAULT_PROFILE) -> None:
                 "mean": to_us(r.get("avg_latency")),
                 "p50": to_us(r.get("p50_latency")),
                 "mem": to_mib(r.get("memory")),
+                "reached": reached_of(r),
             })
     if not rows:
         print(f"no {profile} results found", file=sys.stderr)
@@ -269,11 +302,12 @@ def table(results_dir: Path, profile: str = DEFAULT_PROFILE) -> None:
     score_rows(rows, profile)
     rows.sort(key=lambda r: -r["score"])
     if profile in HELD:
-        print("%-24s %7s %7s %9s %10s %11s %11s" %
-              ("framework", "score", "rate", "us/req", "mem MiB", "p50", "p99"))
+        print("%-24s %7s %9s %7s %9s %10s %11s %11s" %
+              ("framework", "score", "held", "rate", "us/req", "mem MiB", "p50", "p99"))
         for r in rows:
-            print("%-24s %7.1f %7.3f %9s %10s %11s %11s" % (
-                r["fw"], r["score"], r["rateFactor"],
+            print("%-24s %7.1f %9s %7.3f %9s %10s %11s %11s" % (
+                r["fw"], r["score"], f"{r['reached']:.0f}" if r.get("reached") else "-",
+                r["rateFactor"],
                 "-" if r["cpu"] is None else f"{r['cpu']:.1f}",
                 "-" if r["mem"] is None else f"{r['mem']:.0f}",
                 "-" if r["p50"] is None else f"{r['p50']:.0f}",

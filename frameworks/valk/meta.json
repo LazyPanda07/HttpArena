@@ -14,15 +14,23 @@
   "repo": "https://github.com/valk-lang/valk",
   "website": "https://valk-lang.dev",
   "enabled": true,
+  "tls_check": true,
+  "resilience": true,
+  "spec": [
+    "h1",
+    "h2",
+    "h3",
+    "ws"
+  ],
   "tests": [
     "baseline",
-    "pipelined",
     "limited-conn",
     "async",
+    "uneven-con",
     "connections-1m",
-    "connections-1m-tls",
     "latency-1m",
     "latency-10k",
+    "json",
     "json-comp",
     "json-tls",
     "8gbit",
@@ -42,6 +50,6 @@
     "echo-ws-limited"
   ],
   "maintainers": [
-    "ctxcode"
+    "0xlorenz"
   ]
 }
