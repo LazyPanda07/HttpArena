@@ -4,6 +4,12 @@
 
 #include <web_framework_exception.h>
 
+#ifdef __LINUX__
+#include <unistd.h>
+#else
+#include <Windows.h>
+#endif
+
 typedef struct async_db
 {
 	database_t database;
@@ -21,7 +27,21 @@ DEFINE_EXECUTOR_INIT(async_db_t)
 {
 	async_db_t* self = (async_db_t*)executor;
 
-	wf_construct_database_executor_settings(settings, "benchmark", getenv("DATABASE_URL"), POSTGRES_DATABASE_IMPLEMENTATION_NAME, &self->database);
+	web_framework_exception_t exception = wf_construct_database_executor_settings(settings, "benchmark", getenv("DATABASE_URL"), POSTGRES_DATABASE_IMPLEMENTATION_NAME, &self->database);
+
+	if (exception)
+	{
+		wf_delete_web_framework_exception(exception);
+
+#ifdef __LINUX__
+		sleep(10);
+#else
+		Sleep(10000);
+#endif
+
+		wf_construct_database_executor_settings(settings, "benchmark", getenv("DATABASE_URL"), POSTGRES_DATABASE_IMPLEMENTATION_NAME, &self->database);
+	}
+
 	wf_get_or_create_table(self->database, "items", "", &self->table);
 
 	self->values = (sql_value_t*)malloc(3 * sizeof(sql_value_t));

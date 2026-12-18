@@ -1,3 +1,4 @@
+from time import sleep
 from typing import Any, Dict, List
 
 from web_framework_api import *
@@ -39,7 +40,14 @@ class Fortunes(HeavyOperationStatelessExecutor):
         if url is None:
             raise Exception("No DATABASE_URL")
 
-        self._table = settings.construct_database("benchmark", url, PostgresDatabase).get_or_create_table("fortune", "")
+        try:
+            self._table = settings.construct_database("benchmark", url, PostgresDatabase).get_or_create_table("fortune",
+                                                                                                              "")
+        except:
+            sleep(10)
+
+            self._table = settings.construct_database("benchmark", url, PostgresDatabase).get_or_create_table("fortune",
+                                                                                                              "")
 
         settings.register_dynamic_function("insertTableStart", InsertTableStart)
         settings.register_dynamic_function("insertTableHeader", InsertTableHeader)

@@ -1,12 +1,26 @@
 #include "AsyncDb.hpp"
 
+#include <thread>
+#include <chrono>
+
 #include <Utility/WebFrameworkUtility.hpp>
 
 namespace executors
 {
 	void AsyncDb::init(const framework::utility::ExecutorSettings& settings)
 	{
-		settings.constructDatabase<framework::PostgresDatabase>("benchmark", std::getenv("DATABASE_URL")).getOrCreateTable("items", "");
+		try
+		{
+			settings.constructDatabase<framework::PostgresDatabase>("benchmark", std::getenv("DATABASE_URL")).getOrCreateTable("items", "");
+		}
+		catch (const std::exception&)
+		{
+			using namespace std::chrono_literals;
+
+			std::this_thread::sleep_for(10s);
+
+			settings.constructDatabase<framework::PostgresDatabase>("benchmark", std::getenv("DATABASE_URL")).getOrCreateTable("items", "");
+		}
 	}
 
 	void AsyncDb::doGet(framework::HttpRequest& request, framework::HttpResponse& response)

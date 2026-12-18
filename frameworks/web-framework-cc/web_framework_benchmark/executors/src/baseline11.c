@@ -65,7 +65,7 @@ DEFINE_EXECUTOR_METHOD(baseline11_t, POST_METHOD, request, response)
 	}
 	else
 	{
-		const char* body;
+		char* body;
 		size_t size;
 
 		wf_get_http_body(request, &body, &size);

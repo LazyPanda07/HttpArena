@@ -155,7 +155,7 @@ DEFINE_EXECUTOR_METHOD(echo_t, POST_METHOD, request, response)
 	}
 	else
 	{
-		const char* body;
+		char* body;
 		size_t size;
 
 		wf_get_http_body(request, &body, &size);

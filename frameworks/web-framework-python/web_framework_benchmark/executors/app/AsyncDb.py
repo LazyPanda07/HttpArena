@@ -1,4 +1,5 @@
 import json
+from time import sleep
 
 from typing import Dict, List, Any
 
@@ -17,7 +18,14 @@ class AsyncDb(HeavyOperationStatelessExecutor):
         if url is None:
             raise Exception("No DATABASE_URL")
 
-        self._table = settings.construct_database("benchmark", url, PostgresDatabase).get_or_create_table("items", "")
+        try:
+            self._table = settings.construct_database("benchmark", url, PostgresDatabase).get_or_create_table("items",
+                                                                                                              "")
+        except:
+            sleep(10)
+
+            self._table = settings.construct_database("benchmark", url, PostgresDatabase).get_or_create_table("items",
+                                                                                                              "")
 
     def do_get(self, request: HttpRequest, response: HttpResponse) -> None:
         sql_query = "SELECT id, name, category, price, quantity, active, tags, rating_score, rating_count FROM items WHERE price BETWEEN $1 AND $2 LIMIT $3"

@@ -1,5 +1,8 @@
 #include "Fortunes.hpp"
 
+#include <thread>
+#include <chrono>
+
 class InsertTableStart : public framework::DynamicFunction
 {
 public:
@@ -34,7 +37,18 @@ namespace executors
 {
 	void Fortunes::init(const framework::utility::ExecutorSettings& settings)
 	{
-		settings.constructDatabase<framework::PostgresDatabase>("benchmark", std::getenv("DATABASE_URL")).getOrCreateTable("fortune", "");
+		try
+		{
+			settings.constructDatabase<framework::PostgresDatabase>("benchmark", std::getenv("DATABASE_URL")).getOrCreateTable("fortune", "");
+		}
+		catch (const std::exception&)
+		{
+			using namespace std::chrono_literals;
+
+			std::this_thread::sleep_for(10s);
+
+			settings.constructDatabase<framework::PostgresDatabase>("benchmark", std::getenv("DATABASE_URL")).getOrCreateTable("fortune", "");
+		}
 
 		settings.registerDynamicFunctionClass<InsertTableStart>("insertTableStart");
 		settings.registerDynamicFunctionClass<InsertTableHeader>("insertTableHeader");

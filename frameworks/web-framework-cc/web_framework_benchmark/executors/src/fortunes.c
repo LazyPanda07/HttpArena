@@ -1,5 +1,11 @@
 #include <executors/executor.h>
 
+#ifdef __LINUX__
+#include <unistd.h>
+#else
+#include <Windows.h>
+#endif
+
 typedef struct fortunes
 {
 	database_t database;
@@ -44,7 +50,21 @@ DEFINE_EXECUTOR_INIT(fortunes_t)
 {
 	fortunes_t* self = (fortunes_t*)executor;
 
-	wf_construct_database_executor_settings(settings, "benchmark", getenv("DATABASE_URL"), POSTGRES_DATABASE_IMPLEMENTATION_NAME, &self->database);
+	web_framework_exception_t exception = wf_construct_database_executor_settings(settings, "benchmark", getenv("DATABASE_URL"), POSTGRES_DATABASE_IMPLEMENTATION_NAME, &self->database);
+
+	if (exception)
+	{
+		wf_delete_web_framework_exception(exception);
+
+#ifdef __LINUX__
+		sleep(10);
+#else
+		Sleep(10000);
+#endif
+
+		wf_construct_database_executor_settings(settings, "benchmark", getenv("DATABASE_URL"), POSTGRES_DATABASE_IMPLEMENTATION_NAME, &self->database);
+	}
+
 	wf_get_or_create_table(self->database, "fortune", NULL, &self->table);
 
 	wf_register_dynamic_function_executor_settings(settings, "insertTableStart", insert_table_start, NULL);

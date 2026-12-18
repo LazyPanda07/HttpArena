@@ -53,8 +53,19 @@ public class Fortunes : HeavyOperationStatelessExecutor
 
 	public override void Init(ExecutorSettings settings)
 	{
-		table = settings.ConstructDatabase<PostgresDatabase>("benchmark", Environment.GetEnvironmentVariable("DATABASE_URL")!).GetOrCreateTable("fortune", "");
+		try
+		{
+			table = settings.ConstructDatabase<PostgresDatabase>("benchmark", Environment.GetEnvironmentVariable("DATABASE_URL")!).GetOrCreateTable("fortune", "");
+		}
+		catch (Exception)
+		{
+			Thread.Sleep(TimeSpan.FromSeconds(10));
 
+			table = settings.ConstructDatabase<PostgresDatabase>("benchmark", Environment.GetEnvironmentVariable("DATABASE_URL")!).GetOrCreateTable("fortune", "");
+
+			throw;
+		}
+		
 		settings.RegisterDynamicFunction<InsertTableStart>("insertTableStart");
 		settings.RegisterDynamicFunction<InsertTableHeader>("insertTableHeader");
 		settings.RegisterDynamicFunction<FortunesInsert>("fortunesInsert");

@@ -11,7 +11,18 @@ public class AsyncDb : HeavyOperationStatelessExecutor
 
 	public override void Init(ExecutorSettings settings)
 	{
-		table = settings.ConstructDatabase<PostgresDatabase>("benchmark", Environment.GetEnvironmentVariable("DATABASE_URL")!).GetOrCreateTable("items", "");
+		try
+		{
+			table = settings.ConstructDatabase<PostgresDatabase>("benchmark", Environment.GetEnvironmentVariable("DATABASE_URL")!).GetOrCreateTable("items", "");
+		}
+		catch (Exception)
+		{
+			Thread.Sleep(TimeSpan.FromSeconds(10));
+
+			table = settings.ConstructDatabase<PostgresDatabase>("benchmark", Environment.GetEnvironmentVariable("DATABASE_URL")!).GetOrCreateTable("items", "");
+
+			throw;
+		}
 	}
 
 	public override void DoGet(HttpRequest request, HttpResponse response)
