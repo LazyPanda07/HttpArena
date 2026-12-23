@@ -1,66 +1,8 @@
 use valk.json
 
-// Standard dynamic JSON round-trip using json.decode (json.Value DOM).
-+ fn json_roundtrip(ctx: &RouteCtx) {
-    let k_str = ctx.req.query_param_view("k") ! {
-        ctx.res.send("bad k", 400, "text/plain")
-        return
-    }
-    let k = k_str.to_uint() ! {
-        ctx.res.send("bad k", 400, "text/plain")
-        return
-    }
-    let root = json.decode(ctx.req.body) ! {
-        ctx.res.send("bad json", 400, "text/plain")
-        return
-    }
-    reorder_value(root, k)
-    resp_buf.clear()
-    root.encode_into(resp_buf) ! {
-        ctx.res.send("encode error", 500, "text/plain")
-        return
-    }
-    ctx.res.send(resp_buf.view(0, resp_buf.length), 200, "application/json")
-}
-
-fn reverse_range(arr: Array[json.Value], from: uint, to: uint) {
-    if from >= to || to - from < 2 : return
-    let lo = from
-    let hi = to - 1
-    while lo < hi {
-        arr.swap(lo, hi)
-        lo++
-        hi--
-    }
-}
-
-fn reorder_value(val: json.Value, k: uint) {
-    match val {
-        Array[json.Value] as arr => {
-            let n = arr.length
-            if n >= 2 {
-                let r = k % n
-                reverse_range(arr, 0, r)
-                reverse_range(arr, r, n)
-            }
-            each arr as item {
-                reorder_value(item, k)
-            }
-        }
-        Map[json.Value] as obj => {
-            each obj as v {
-                reorder_value(v, k)
-            }
-        }
-        default => {}
-    }
-}
-
-// Tuned zero-copy JSON round-trip using a reusable json.Document / json.View.
-// Kept here as a showcase; POST /json uses json_roundtrip to stay within the standard rules.
 global json_doc: json.Document (json.Document.new())
 
-+ fn json_roundtrip_tuned(ctx: &RouteCtx) {
++ fn json_roundtrip(ctx: &RouteCtx) {
     let k_str = ctx.req.query_param_view("k") ! {
         ctx.res.send("bad k", 400, "text/plain")
         return
@@ -79,7 +21,7 @@ global json_doc: json.Document (json.Document.new())
         ctx.res.send("encode error", 500, "text/plain")
         return
     }
-    ctx.res.send(resp_buf.view(0, resp_buf.length), 200, "application/json")
+    ctx.res.send(resp_buf, 200, "application/json")
 }
 
 fn reorder_view(val: json.View, k: uint) {

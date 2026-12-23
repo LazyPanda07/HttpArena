@@ -10,6 +10,8 @@ Infrastructure entries (`type: infrastructure`) are reverse proxies and static-f
 
 ## What qualifies
 
+Reverse proxies, standalone static-file servers and edge servers used purely as a proxy are infrastructure.
+
 - Reverse proxies terminating TLS and forwarding upstream (nginx, Caddy, h2o)
 - Standalone static-file servers
 - Edge servers used purely as a proxy in front of an application
@@ -18,8 +20,11 @@ Something that embeds one of these servers but ships application code on top of 
 
 ## Rules
 
+An infrastructure entry meets each profile's contract and passes validation through the server's own request handling, with TLS from a standard stack, the handshake inside QUIC included.
+
 - Must implement the endpoint spec correctly and pass the validation suite
 - The rules for [every entry](/docs/add-framework/implementation-rules/all-entries/) apply: pinned sources, the entry's code in the repository, the mounted inputs, every response computed for its request, every request treated the same
+- The server is a release, a pre-release, or an unreleased commit on its project's main branch or a release branch. A commit of an unmerged pull request is not the project's server yet
 - TLS comes from a standard stack (OpenSSL, BoringSSL, rustls, quictls, Go's crypto/tls and the like): the library does the handshake, and the records are protected by the library or by the kernel (kTLS). A record layer of the server's own, even one that calls the library's ciphers, is not a standard stack. Over QUIC the handshake is the library's and the packets are the server's own QUIC implementation or one it builds on
 - No other restrictions on configuration
 - Where a profile's box states no infrastructure rule, its engine rule applies
@@ -28,7 +33,7 @@ Something that embeds one of these servers but ships application code on top of 
 
 ## Scored profiles
 
-Infrastructure is scored on the eight profiles a server can answer without an application framework behind it:
+Infrastructure is scored on eight profiles, the ones a server can answer without an application framework behind it.
 
 | Category | Profiles |
 |---|---|
